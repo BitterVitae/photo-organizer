@@ -15,6 +15,7 @@
     "desktop": "pnpm --filter @photo-organizer/desktop build && pnpm --filter @photo-organizer/desktop start",
     "icons": "pnpm --filter @photo-organizer/desktop exec electron ../../scripts/build-icons.mjs",
     "install:mac": "node --disable-warning=ExperimentalWarning scripts/install-macos.ts",
+    "package:mac": "node --disable-warning=ExperimentalWarning scripts/install-macos.ts --dmg",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --disable-warning=ExperimentalWarning --test \"{shared,backend,frontend}/*/src/**/*.test.ts\"",

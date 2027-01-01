@@ -14,6 +14,7 @@
 
 - 기능은 `backend/` 에 한 번만 만든다. IPC 와 HTTP 는 같은 명령 처리기로 넘기기만 한다.
 - `frontend/ui` 는 Node·Electron 을 모른다. 전송은 `PhotoClient` 로 주입받는다.
+- 브라우저 저장소(localStorage·sessionStorage)는 `frontend/ui/src/browser-storage.ts` 의 `BrowserStorage` 로만 읽고 쓴다. 이름과 위치는 `STORAGE`(`defaults.ts`)에 둔다.
 - 새 기능은 명령 표(`shared/api/src/commands.ts`)에서 시작한다. 그래야 두 환경에 함께 생긴다.
 - 상수·기본값·이름은 `shared/foundation/src/defaults.ts` 한 곳에만 둔다. 사건 분류의 기준값·라벨·장소 이름 규칙만 `shared/foundation/src/analysis.ts` 에 둔다.
 - 함수·문구·판단 기준도 한 곳에서만 정의한다(SSOT). 여러 환경이 같이 쓰는 계획 문구와 상태 이름은 `shared/api/src/plan.ts`, 사진 선별 조건은 `backend/store` 에 둔다.

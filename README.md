@@ -61,6 +61,7 @@ After that, click the same button whenever you have new photos, or [set a schedu
 | `pnpm install:mac --login-item` | Also start in the background at login |
 | `pnpm install:mac --dock` | Also keep the app in the Dock |
 | `pnpm install:mac --uninstall` | Remove the app. Your photos and database stay. |
+| `pnpm package:mac` | Build an installer disk image in `release/` (the app, an Applications shortcut and an uninstall item). It does not touch the installed app. |
 
 > [!TIP]
 > To sync without being asked each time, turn on `Skip confirmation when syncing` in **Settings** in the Mac app. It covers the button and schedules saved in the Mac app, and only when the sync just adds things. Removing anything from a folder still asks.
@@ -506,6 +507,7 @@ pnpm install:mac      # 응용 프로그램 폴더에 설치
 | `pnpm install:mac --login-item` | 로그인할 때 창 없이 시작하게 함께 등록 |
 | `pnpm install:mac --dock` | Dock 에 늘 보이게 함께 고정 |
 | `pnpm install:mac --uninstall` | 앱 지우기. 사진과 DB 는 남음 |
+| `pnpm package:mac` | 설치 파일(`release/` 의 디스크 이미지)을 만든다. 앱, 응용 프로그램 폴더 바로가기, 삭제 항목이 들어 있다. 설치된 앱은 건드리지 않는다 |
 
 > [!TIP]
 > 매번 확인하기 번거로우면 Mac 앱의 **환경설정**에서 `동기화할 때 확인 창 생략` 을 켜세요. 버튼과 Mac 앱에서 저장한 예약에 적용되고, 더하기만 할 때만 생략합니다. 폴더에서 빼는 작업은 계속 확인합니다.

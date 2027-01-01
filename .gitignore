@@ -9,4 +9,5 @@ node_modules/
 *.sqlite*
 /data/
 dist/
+release/
 out/

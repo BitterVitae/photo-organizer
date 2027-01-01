@@ -4,6 +4,7 @@
   import { albumTree, type AlbumFolder } from '@photo-organizer/api/album';
   import { SYNC_NEW_LABEL } from '@photo-organizer/api/plan';
   import { APP_NAME, type Naming, setNames, shareNames, themeName, UI, t, locale } from '@photo-organizer/foundation';
+  import { browserStorage } from './browser-storage.ts';
   import { onMount, type Snippet } from 'svelte';
   import BrandMark from './BrandMark.svelte';
   import Dashboard from './Dashboard.svelte';
@@ -90,12 +91,11 @@
     return value;
   }
   /** 왼쪽 메뉴의 목록은 접힌 채로 시작하고, 펼친 것은 이 기기에 기억한다. */
-  let opened = $state<string[]>(readOpened());
-  function readOpened(): string[] { try { const saved: unknown = JSON.parse(localStorage.getItem(UI.storageOpen) ?? '[]'); return Array.isArray(saved) ? saved.filter((x) => typeof x === 'string') : []; } catch { return []; } }
+  let opened = $state<string[]>(browserStorage.get('sidebarExpanded'));
   function setOpened(key: string, open: boolean) {
     if (opened.includes(key) === open) return;
     opened = open ? [...opened, key] : opened.filter((k) => k !== key);
-    localStorage.setItem(UI.storageOpen, JSON.stringify(opened));
+    browserStorage.set('sidebarExpanded', opened);
   }
   onMount(() => {
     void refresh(); void poll();

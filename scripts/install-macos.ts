@@ -3,14 +3,16 @@
 //   pnpm install:mac --login-item   로그인할 때 창 없이 시작하게 등록(시스템 설정의 로그인 항목에 앱 이름과 아이콘으로 보인다)
 //   pnpm install:mac --dock         Dock 에 늘 보이게 고정
 //   pnpm install:mac --uninstall    앱과 등록을 지운다. 사진·DB(~/Pictures/PhotoOrganizer)는 그대로 둔다
+//   pnpm package:mac                설치 파일(release/*.dmg)만 만든다. 이 Mac 에 설치된 앱은 건드리지 않는다.
+//                                   안에는 앱, 응용 프로그램 폴더 바로가기, 삭제 항목(앱에게 지우라고 시킨다)이 들어 있다
 import { setLanguage, systemLanguage, t } from '../shared/foundation/src/i18n.ts';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { packager } from '@electron/packager';
-import { APP_ID, APP_NAME, LOGIN_ITEM_ARGS } from '../shared/foundation/src/defaults.ts';
+import { APP_ID, APP_NAME, LOGIN_ITEM_ARGS, UNINSTALL_ARG } from '../shared/foundation/src/defaults.ts';
 
 setLanguage(systemLanguage());
 
@@ -21,25 +23,29 @@ const LSREGISTER = '/System/Library/Frameworks/CoreServices.framework/Frameworks
 const run = (command: string, args: string[], cwd = root) => execFileSync(command, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const quiet = (command: string, args: string[]) => { try { return run(command, args).trim(); } catch { return ''; } };
 
-const args = process.argv.slice(2), unknown = args.find((a) => !['--login-item', '--dock', '--uninstall'].includes(a));
+const args = process.argv.slice(2), unknown = args.find((a) => !['--login-item', '--dock', '--uninstall', '--dmg'].includes(a));
 if (unknown) throw new Error(t`모르는 옵션입니다: ${unknown}`);
 if (process.platform !== 'darwin') throw new Error(t`macOS 에서만 설치할 수 있습니다.`);
+/** 설치 파일만 만들 때는 설치된 앱과 등록을 보지도 건드리지도 않는다. */
+const dmg = args.includes('--dmg');
 // 사진을 옮기는 중일 수 있어 강제로 끄지 않는다.
-if (quiet('pgrep', ['-f', `${target}/Contents/MacOS/`])) throw new Error(t`${APP_NAME} 가 실행 중입니다. ⌘Q 로 끝낸 뒤 다시 실행하세요.`);
-if (existsSync(target) && quiet('defaults', ['read', `${target}/Contents/Info`, 'CFBundleIdentifier']) !== APP_ID) throw new Error(t`${target} 은(는) 이 프로그램이 설치한 앱이 아니어서 건드리지 않습니다.`);
+if (!dmg && quiet('pgrep', ['-f', `${target}/Contents/MacOS/`])) throw new Error(t`${APP_NAME} 가 실행 중입니다. ⌘Q 로 끝낸 뒤 다시 실행하세요.`);
+if (!dmg && existsSync(target) && quiet('defaults', ['read', `${target}/Contents/Info`, 'CFBundleIdentifier']) !== APP_ID) throw new Error(t`${target} 은(는) 이 프로그램이 설치한 앱이 아니어서 건드리지 않습니다.`);
 
 // 예전 설치는 LaunchAgent 파일로 등록했다. 남아 있으면 내리고, 로그인 항목 등록으로 바꾼다.
 const legacy = existsSync(agent);
-if (legacy) quiet('launchctl', ['bootout', `${domain}/${APP_ID}`]);
-const registered = legacy || quiet('osascript', ['-e', 'tell application "System Events" to get the name of every login item']).split(', ').includes(APP_NAME);
+if (legacy && !dmg) quiet('launchctl', ['bootout', `${domain}/${APP_ID}`]);
+const registered = dmg ? false : legacy || quiet('osascript', ['-e', 'tell application "System Events" to get the name of every login item']).split(', ').includes(APP_NAME);
 const binary = `${target}/Contents/MacOS/${APP_NAME}`;
-if (args.includes('--uninstall')) {
+if (dmg) await withApp(image);
+else if (args.includes('--uninstall')) {
   if (existsSync(binary)) quiet(binary, [LOGIN_ITEM_ARGS.off]);
   rmSync(agent, { force: true }); rmSync(target, { recursive: true, force: true });
   console.log(t`앱과 시작프로그램 등록을 지웠습니다. 사진과 DB 는 그대로 있습니다.`);
-} else await install();
+} else await withApp(install);
 
-async function install(): Promise<void> {
+/** 앱 묶음을 만들어 `use` 에 넘긴다. 만든 것은 끝나면 지운다. */
+async function withApp(use: (made: string, version: string, temp: string) => void): Promise<void> {
   const temp = mkdtempSync(join(tmpdir(), 'photo-organizer-app-'));
   try {
     console.log(t`앱을 만드는 중입니다.`);
@@ -65,13 +71,33 @@ async function install(): Promise<void> {
     // Apple Silicon 은 서명이 없으면 실행되지 않는다. 이 Mac 에서만 쓰므로 인증서 없는 서명으로 충분하다.
     run('codesign', ['--force', '--deep', '--sign', '-', made]);
     run('codesign', ['--verify', '--deep', made]);
-    rmSync(target, { recursive: true, force: true });
-    run('ditto', [made, target]);
-    quiet(LSREGISTER, ['-f', target]);
-    console.log(t`설치했습니다: ${target} (${version})`);
+    use(made, version, temp);
   } finally { rmSync(temp, { recursive: true, force: true }); }
+}
+
+function install(made: string, version: string): void {
+  rmSync(target, { recursive: true, force: true });
+  run('ditto', [made, target]);
+  quiet(LSREGISTER, ['-f', target]);
+  console.log(t`설치했습니다: ${target} (${version})`);
   if (registered || args.includes('--login-item')) register();
   if (args.includes('--dock')) pin();
+}
+
+/** 설치 파일: 앱, 응용 프로그램 폴더 바로가기, 삭제 항목. 삭제는 설치된 앱이 스스로 묻고 처리한다. */
+function image(made: string, version: string, temp: string): void {
+  const stage = join(temp, 'image');
+  mkdirSync(stage);
+  run('ditto', [made, join(stage, `${APP_NAME}.app`)]);
+  symlinkSync('/Applications', join(stage, 'Applications'));
+  const remover = join(stage, `${t`${APP_NAME} 앱 지우기`}.command`);
+  writeFileSync(remover, `#!/bin/sh\nexec "${binary}" ${UNINSTALL_ARG}\n`);
+  chmodSync(remover, 0o755);
+  const release = join(root, 'release');
+  mkdirSync(release, { recursive: true });
+  const file = join(release, `${APP_NAME}-${version}-${process.arch}.dmg`);
+  run('hdiutil', ['create', '-volname', APP_NAME, '-srcfolder', stage, '-ov', '-format', 'UDZO', file]);
+  console.log(t`설치 파일을 만들었습니다: ${file}`);
 }
 
 /** 이미 있으면 그대로 둔다. Dock 은 다시 시작해야 바뀐 목록을 읽는다. */

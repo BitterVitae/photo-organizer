@@ -4,5 +4,6 @@
     "types": ["svelte", "vite/client"], "strict": true, "noUncheckedIndexedAccess": true, "noEmit": true,
     "allowImportingTsExtensions": true, "erasableSyntaxOnly": true, "verbatimModuleSyntax": true, "skipLibCheck": true
   },
-  "include": ["src/**/*.ts", "src/**/*.svelte", "web/**/*.ts", "../desktop/src/renderer/**/*.ts"]
+  "include": ["src/**/*.ts", "src/**/*.svelte", "web/**/*.ts", "../desktop/src/renderer/**/*.ts"],
+  "exclude": ["src/**/*.test.ts"]
 }

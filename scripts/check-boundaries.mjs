@@ -25,5 +25,15 @@ for (const [pkg, allowed] of Object.entries(ALLOWED)) {
     }
   }
 }
+// 브라우저 저장소는 한 클래스로만 드나든다.
+const STORAGE_OWNER = join('frontend/ui', 'src', 'browser-storage.ts');
+for (const dir of ['frontend/ui/src', 'frontend/ui/web', 'frontend/desktop/src']) {
+  for (const f of readdirSync(dir, { recursive: true })) {
+    const at = join(dir, f);
+    if (!/\.(ts|svelte|html)$/.test(f) || at === STORAGE_OWNER) continue;
+    const used = /\b(?:localStorage|sessionStorage|indexedDB)\b/.exec(readFileSync(at, 'utf8'))?.[0];
+    if (used) errors.push(t`${at}: ${used} 을(를) 직접 쓰지 말고 BrowserStorage 를 쓰세요.`);
+  }
+}
 if (errors.length) { console.error(errors.join('\n')); process.exit(1); }
 console.log(t`의존 방향 이상 없음`);

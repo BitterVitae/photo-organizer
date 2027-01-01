@@ -4,6 +4,7 @@ import { mount } from 'svelte';
 import './app.css';
 import App from './App.svelte';
 
+export { browserStorage } from './browser-storage.ts';
 export { HttpClient } from './http-client.ts';
 /** 언어를 먼저 정하고 그린다. 서버에 닿지 않으면 브라우저의 언어로 오류를 보여 준다. */
 export async function mountApp(target: HTMLElement, client: PhotoClient, options: { trafficLights?: boolean } = {}): Promise<void> {

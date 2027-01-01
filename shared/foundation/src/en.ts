@@ -209,8 +209,10 @@ export const EN: Record<string, Translation> = {
   // 설치와 개발 도구
   '모르는 옵션입니다: {0}': 'Unknown option: {0}', 'macOS 에서만 설치할 수 있습니다.': 'This can only be installed on macOS.', '{0} 가 실행 중입니다. ⌘Q 로 끝낸 뒤 다시 실행하세요.': '{0} is running. Quit it with ⌘Q and try again.', '{0} 은(는) 이 프로그램이 설치한 앱이 아니어서 건드리지 않습니다.': '{0} was not installed by this project, so it was left alone.',
   '앱과 시작프로그램 등록을 지웠습니다. 사진과 DB 는 그대로 있습니다.': 'Removed the app and its login item. Your photos and database are kept.', '앱을 만드는 중입니다.': 'Building the app.', '설치했습니다: {0} ({1})': 'Installed: {0} ({1})',
+  '{0} 앱 지우기': 'Uninstall {0}', '설치 파일을 만들었습니다: {0}': 'Built the installer: {0}', '{0} 를 이 Mac 에서 지울까요?': 'Remove {0} from this Mac?', '앱과 로그인 항목을 지웁니다. 사진과 DB({0})는 그대로 둡니다.': 'This removes the app and its login item. Your photos and database ({0}) are kept.',
   'Dock 에 고정했습니다.': 'Pinned to the Dock.', '시작프로그램에 등록했습니다. 로그인하면 창 없이 시작하고, Dock 아이콘을 누르면 창이 열립니다.': 'Added as a login item. It starts without a window when you log in, and clicking the Dock icon opens the window.',
   '사진을 날짜와 장소로 분류하려고 보관함을 읽습니다.': 'Reads your photo library to group photos by date and place.', '승인한 앨범을 사진 앱에 만들고 iCloud 원본을 받습니다.': 'Creates the albums you approve in Photos and downloads originals from iCloud.',
   '아이콘을 frontend/desktop/build 에 만들었습니다.': 'Icons created in frontend/desktop/build.', '의존 방향': 'Dependency rules', '타입': 'Types', '테스트': 'Tests', '화면 타입': 'UI types', '웹 빌드': 'Web build', 'Electron 빌드': 'Electron build', '의존 방향 이상 없음': 'Dependency rules OK',
   '{0}: {1} 을(를) 쓸 수 없는 층입니다.': '{0}: this layer may not use {1}.', '{0}: 화면과 계약은 {1} 을(를) 쓸 수 없습니다.': '{0}: UI and contracts may not use {1}.',
+  '{0}: {1} 을(를) 직접 쓰지 말고 BrowserStorage 를 쓰세요.': '{0}: use BrowserStorage instead of {1}.',
 };

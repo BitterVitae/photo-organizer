@@ -1,10 +1,11 @@
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PhotosAppAlbums, PhotosAppExporter } from '@photo-organizer/engine';
-import { APP_NAME, BACKGROUND_ARG, ENV, IPC, LOGIN_ITEM_ARGS, UI, languageOf, setLanguage, t } from '@photo-organizer/foundation';
+import { APP_ID, APP_NAME, BACKGROUND_ARG, ENV, IPC, LOGIN_ITEM_ARGS, UI, UNINSTALL_ARG, languageOf, setLanguage, t } from '@photo-organizer/foundation';
 import { confirmWithMacDialog, Host, resolvePaths } from '@photo-organizer/host';
-import { app, BrowserWindow, dialog, ipcMain, Notification, powerMonitor, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Notification, powerMonitor, shell, type IpcMainInvokeEvent } from 'electron';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const page = join(here, '../renderer/index.html');
@@ -21,11 +22,35 @@ const loginItem = process.argv.includes(LOGIN_ITEM_ARGS.on) ? true : process.arg
 if (loginItem !== undefined) {
   app.dock?.hide();
   void app.whenReady().then(() => { app.setLoginItemSettings({ openAtLogin: loginItem }); app.exit(0); });
-} else if (!app.requestSingleInstanceLock()) app.quit();
+} else if (process.argv.includes(UNINSTALL_ARG)) void app.whenReady().then(uninstall).finally(() => app.exit(0));
+else if (!app.requestSingleInstanceLock()) app.quit();
 else void app.whenReady().then(start).catch((e: Error) => {
   dialog.showErrorBox(t`${APP_NAME} 를 시작할 수 없습니다`, e.message);
   app.exit(1);
 });
+
+/**
+ * 앱 지우기(설치 파일의 삭제 항목). 묻고 나서 로그인 항목을 내리고 앱 묶음을 휴지통으로 옮긴다.
+ * 사진과 DB 는 건드리지 않는다. 사진을 옮기는 중일 수 있어, 앱이 떠 있으면 끝내라고만 알린다.
+ */
+async function uninstall(): Promise<void> {
+  if (!app.requestSingleInstanceLock()) {
+    dialog.showErrorBox(APP_NAME, t`${APP_NAME} 가 실행 중입니다. ⌘Q 로 끝낸 뒤 다시 실행하세요.`);
+    return;
+  }
+  const { response } = await dialog.showMessageBox({
+    type: 'warning', buttons: [t`취소`, t`삭제`], defaultId: 0, cancelId: 0,
+    message: t`${APP_NAME} 를 이 Mac 에서 지울까요?`,
+    detail: t`앱과 로그인 항목을 지웁니다. 사진과 DB(${paths.dataDir})는 그대로 둡니다.`,
+  });
+  if (response !== 1) return;
+  app.setLoginItemSettings({ openAtLogin: false });
+  // 예전 설치가 남긴 시작프로그램 파일
+  rmSync(join(homedir(), 'Library/LaunchAgents', `${APP_ID}.plist`), { force: true });
+  // 실행 파일은 <앱>.app/Contents/MacOS 안에 있다. 설치한 앱일 때만 옮긴다(개발 실행은 Electron 자체다).
+  const bundle = join(dirname(process.execPath), '../..');
+  if (app.isPackaged && bundle.endsWith('.app')) await shell.trashItem(bundle);
+}
 
 function start(): void {
   const host = new Host({ paths, language: macLanguage, confirm: confirmWithMacDialog, quickSync: true, exporter: new PhotosAppExporter(paths.library), albums: new PhotosAppAlbums(paths.library) });

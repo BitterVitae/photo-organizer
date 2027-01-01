@@ -5,6 +5,8 @@ export const APP_NAME = 'Photo Organizer';
 export const APP_ID = 'com.bittervitae.photo-organizer';
 /** 로그인할 때 창 없이 시작하라는 실행 인자 */
 export const BACKGROUND_ARG = '--background';
+/** 설치한 앱을 이 인자로 띄우면 지울지 묻고, 로그인 항목을 내린 뒤 앱을 휴지통으로 옮긴다(설치 파일의 삭제 항목이 쓴다). */
+export const UNINSTALL_ARG = '--uninstall';
 /** 설치한 앱을 이 인자로 띄우면 macOS 로그인 항목에 올리거나 내리기만 하고 끝난다(설치 스크립트가 쓴다). */
 export const LOGIN_ITEM_ARGS = { on: '--login-item-on', off: '--login-item-off' } as const;
 
@@ -117,7 +119,18 @@ export const GATEWAY = {
   host: '127.0.0.1', port: 47318, tokenBytes: 32, tokenParam: 'token', callPath: '/api/call', thumbnailPath: '/api/thumbnail/', previewPath: '/api/preview/',
 } as const;
 
-export const UI = { jobPollMs: 1000, schedulePollMs: 5000, waitingMs: 60_000, minWidth: 900, minHeight: 600, width: 1280, height: 820, background: '#1b1c1e', trafficLights: { x: 16, y: 19 }, storageToken: 'photo-organizer-token', storageOpen: 'photo-organizer-open' } as const;
+export const UI = { jobPollMs: 1000, schedulePollMs: 5000, waitingMs: 60_000, minWidth: 900, minHeight: 600, width: 1280, height: 820, background: '#1b1c1e', trafficLights: { x: 16, y: 19 } } as const;
+/** 브라우저 저장소에 적는 이름(`앱.영역.내용`)과 위치. 화면의 `BrowserStorage` 만 쓴다. 사진과 사건은 여기 두지 않고 DB 에만 둔다. */
+export const STORAGE = {
+  /** 이것으로 시작하는데 아래 표에 없는 값은 옛 값으로 보고 지운다. */
+  prefix: 'photo-organizer',
+  keys: {
+    /** 왼쪽 메뉴에서 펼쳐 둔 항목 */
+    sidebarExpanded: { area: 'local', name: 'photo-organizer.sidebar.expanded-items' },
+    /** 웹 화면의 접속 토큰. 탭을 닫으면 사라진다. */
+    gatewayToken: { area: 'session', name: 'photo-organizer.gateway.access-token' },
+  },
+} as const;
 
 export const IPC = { call: 'photo:call', thumbnail: 'photo:thumbnail', preview: 'photo:preview', bridge: 'photoOrganizer' } as const;
 
