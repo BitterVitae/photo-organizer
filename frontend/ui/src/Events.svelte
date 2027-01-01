@@ -3,6 +3,7 @@
   import type { Classification, EventInfo } from '@photo-organizer/api';
   import type { PhotoClient } from '@photo-organizer/api/commands';
   import { ALBUMS_ONLY_ADDED, bandOf, describeAlbums, describeDates, EVENT_STATUS_LABELS, isSureEvent } from '@photo-organizer/api/event';
+  import AddCategory from './AddCategory.svelte';
   import Cover from './Cover.svelte';
   import type { Call } from './types.ts';
   let { client, category, classes, busy, revision, call, act, onOpen }: {
@@ -11,7 +12,6 @@
 
   let events = $state<EventInfo[]>([]);
   let picked = $state<string[]>([]);
-  let name = $state('');
   $effect(() => { void revision; void call('listEvents', category ? { category } : {}).then((r) => { if (r) { events = r; picked = picked.filter((id) => r.some((e) => e.eventId === id)); } }); });
   const title = $derived(classes?.categories.find((c) => c.code === category)?.name ?? t`모든 사건`);
   const sure = $derived(events.filter(isSureEvent));
@@ -49,8 +49,4 @@
     </li>
   {:else}<li class="muted text-body">{t`사건이 없습니다.`}</li>{/each}
 </ul>
-{#if !category}
-  <form class="mt-6 flex items-center gap-2" onsubmit={async (ev) => { ev.preventDefault(); if (name.trim() && await act('addCategory', { name })) name = ''; }}>
-    <input class="field" placeholder={t`새 카테고리 이름`} aria-label={t`새 카테고리 이름`} bind:value={name} /><button class="btn" disabled={!name.trim()}>{t`카테고리 추가`}</button>
-  </form>
-{/if}
+{#if !category}<div class="mt-6 text-body"><AddCategory {busy} {act} /></div>{/if}

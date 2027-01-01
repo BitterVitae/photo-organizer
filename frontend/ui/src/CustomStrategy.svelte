@@ -6,7 +6,7 @@
   import Steps from './Steps.svelte';
   import type { Call } from './types.ts';
   /** 정리 방식을 새로 만드는 칸. from 을 주면 그 값에서 시작한다. */
-  let { kind, from, call, onSaved, onClose }: { kind: CustomStrategy['kind']; from: CustomStrategy | null; call: Call; onSaved: (id: string) => void; onClose: () => void } = $props();
+  let { kind, from, revision, call, onSaved, onClose }: { kind: CustomStrategy['kind']; from: CustomStrategy | null; revision: number; call: Call; onSaved: (id: string) => void; onClose: () => void } = $props();
 
   let name = $state(''), saving = $state(false);
   let grouping = $state<GroupingRule>(untrack(() => $state.snapshot(from?.kind === 'classifier' ? from.rule : NEW_GROUPING) as GroupingRule));
@@ -48,7 +48,7 @@
   {#if kind === 'classifier'}
     <div>
       <p class="mb-1 font-medium">{t`묶는 순서`}</p>
-      <Steps bind:steps={grouping.steps} {preview} {call} />
+      <Steps bind:steps={grouping.steps} {preview} {revision} {call} />
       <div class="mt-3 flex flex-wrap items-center gap-3"><button type="button" class="btn" disabled={previewing} onclick={(e) => { if (e.currentTarget.form?.reportValidity()) void tryOut(); }}>{t`지금 사진으로 미리 보기`}</button>
         {#if preview}<span class="text-muted">{t`사건 ${preview.events.toLocaleString(locale())}개가 됩니다. 이미 확정한 사건은 그대로 둡니다.`}</span>{/if}</div>
     </div>

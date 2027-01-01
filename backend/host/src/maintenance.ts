@@ -29,6 +29,7 @@ export async function backupDatabase(store: Store, paths: AppPaths, now = new Da
   return t`DB 를 백업했습니다. 백업 ${Math.min((await readdir(dir)).filter((f) => BACKUP.test(f)).length, SCHEDULE.keepBackups)}개를 보관합니다.`;
 }
 
+export const isLowDisk = (disk: { bavail: number; bsize: number }): boolean => disk.bavail * disk.bsize < SYNC.reserveBytes;
 /** 문제가 있으면 한꺼번에 모아 던진다. */
 export async function checkHealth(store: Store, paths: AppPaths): Promise<string> {
   const readable = await access(join(paths.library, LIBRARY.mainDb), constants.R_OK).then(() => true, () => false);
@@ -36,7 +37,7 @@ export async function checkHealth(store: Store, paths: AppPaths): Promise<string
   const problems = [
     sound(store.db) ? null : t`DB 가 손상됐습니다. 최근 백업으로 되돌려야 합니다.`,
     readable ? null : t`사진 보관함을 읽을 수 없습니다. 위치와 권한을 확인하세요.`,
-    disk.bavail * disk.bsize < SYNC.reserveBytes ? t`디스크 여유 공간이 ${SYNC.reserveBytes / 1024 ** 3} GB 보다 적습니다.` : null,
+    isLowDisk(disk) ? t`디스크 여유 공간이 ${SYNC.reserveBytes / 1024 ** 3} GB 보다 적습니다.` : null,
   ].filter((p) => p !== null);
   if (problems.length) throw new StopError(problems.join(' '));
   return t`DB, 사진 보관함, 디스크에 문제가 없습니다.`;

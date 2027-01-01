@@ -1,22 +1,26 @@
+import { execFile } from 'node:child_process';
+import { statfs } from 'node:fs/promises';
+import { promisify } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ALBUMS_ONLY_ADDED, describeAlbums, describeBlocked, describeChanged, describeChecked, describeConfirmed, describeConfirming, describeLater, describeOpenPlans, describePlan, describeStaleAlbums, describeUnsure, describeUnverified, isCommandName, isOpenPlan, type LanguageSetting, isSureEvent, NOTHING_TO_SYNC, PHOTOS_UNCHANGED, PARSERS, QUICK_SYNC_LABEL, QUICK_SYNC_NOTES, QUICK_SYNC_ONLY_MAC, QUICK_SYNC_OFF, QUICK_SYNC_ON, DEFAULT_SCHEDULE, JOB_NAMES, JOBS, PROFILES, SCHEDULE_FAILED, SCHEDULE_SYNCED, StopError, PHOTO_ID, type CommandName, type Commands, type EventInfo, type JobState, type PlanSummary, type Reply, type ScheduleInfo, type Strategies } from '@photo-organizer/api';
-import { classify, readContents, refreshContents, conditionHints, previewGrouping, extractMetadata, forgetLostFiles, runPlan, type AlbumWriter, type OriginalExporter } from '@photo-organizer/engine';
-import { baseCategory, EMOJI, LANGUAGES, language, LIMITS, SCHEDULE, setLanguage, SYNC, t, themeKey, THEMES, type Language, type Theme } from '@photo-organizer/foundation';
+import { classify, isPhotosAppLibrary, readContents, refreshContents, conditionHints, previewGrouping, extractMetadata, forgetLostFiles, runPlan, type AlbumWriter, type OriginalExporter } from '@photo-organizer/engine';
+import { CATEGORIES, baseCategory, EMOJI, LANGUAGES, language, LIMITS, MAC_SETTINGS, SCHEDULE, setLanguage, SYNC, t, themeKey, THEMES, type Language, type Theme } from '@photo-organizer/foundation';
 import { albumItemKey, cleanSnapshots, PhotosLibrarySource, readPreview, readThumbnail, resolveCaptureDate } from '@photo-organizer/library';
 import { addCustom, markContent, checkNaming, isNamingLost, deleteCustom, countAlbums, Events, originalPath, photoExists, readAlbums, readCategories, readNaming, readOverview, readPhotos, requireApproval, Schedules, Store, SyncPlans, type Outcome, type ScheduledRun } from '@photo-organizer/store';
 import type { Confirm } from './confirm.ts';
 import { withLock } from './lock.ts';
-import { backupDatabase, checkHealth, cleanTemporary } from './maintenance.ts';
+import { backupDatabase, checkHealth, cleanTemporary, isLowDisk } from './maintenance.ts';
 import type { AppPaths } from './paths.ts';
 import { isLost, previewLayout, readChoice, readOptions, strategiesOf } from './strategies.ts';
 
-export type HostOptions = { paths: AppPaths; confirm: Confirm; exporter: OriginalExporter; albums: AlbumWriter; /** 주면 화면에서 고른 것보다 먼저 쓴다. */ strategies?: Partial<Strategies>; /** 사람이 누르는 Mac 앱 창에서만 켠다. 웹과 CLI 는 다른 프로그램도 부를 수 있어 늘 확인 창을 거친다. */ quickSync?: boolean; /** 언어를 고르지 않았을 때 쓸 Mac 의 언어 */ language?: Language; /** 시험에서만 줄인다. */ albumSettleMs?: number };
+export type HostOptions = { paths: AppPaths; confirm: Confirm; exporter: OriginalExporter; albums: AlbumWriter; /** 주면 화면에서 고른 것보다 먼저 쓴다. */ strategies?: Partial<Strategies>; /** 사람이 누르는 Mac 앱 창에서만 켠다. 웹과 CLI 는 다른 프로그램도 부를 수 있어 늘 확인 창을 거친다. */ quickSync?: boolean; /** 언어를 고르지 않았을 때 쓸 Mac 의 언어 */ language?: Language; /** 시험에서만 바꾼다. */ openUrl?: (url: string) => Promise<void>; /** 시험에서만 줄인다. */ albumSettleMs?: number };
 type Handlers = { [N in CommandName]: (args: Commands[N]['args']) => Commands[N]['result'] | Promise<Commands[N]['result']> };
 /** 정한 시간이 지나 멈췄다. 한 일은 남아 있어 다음 차례에 이어서 한다. */
 class TimeoutError extends Error {}
 type Report = (p: { done: number; failed: number; total: number }) => void;
 type AlbumOutcome = { ok: boolean; message: string; /** 넣은 사진(albumItemKey) */ added: string[] };
 
+const openOnMac = async (url: string): Promise<void> => { await promisify(execFile)('open', [url]).catch(() => { throw new Error(t`설정을 열지 못했습니다. 시스템 설정을 직접 열어 주세요.`); }); };
 /** 기능의 유일한 입구. Electron IPC, 웹 게이트웨이, CLI 가 모두 이것을 부른다. */
 export class Host {
   readonly #paths: AppPaths;
@@ -25,6 +29,7 @@ export class Host {
   readonly #albums: AlbumWriter;
   readonly #albumSettleMs: number;
   readonly #quickSync: boolean;
+  readonly #openUrl: (url: string) => Promise<void>;
   readonly #fixed: Partial<Strategies>;
   readonly #systemLanguage: Language;
   readonly #store: Store;
@@ -40,8 +45,8 @@ export class Host {
   #job: JobState = { kind: 'idle', done: 0, total: 0, failed: 0, finished: 0, last: null };
   #running: Promise<void> = Promise.resolve();
 
-  constructor({ paths, confirm, exporter, albums, strategies = {}, language = 'ko', quickSync = false, albumSettleMs = SYNC.albumSettleMs }: HostOptions) {
-    this.#quickSync = quickSync; this.#fixed = strategies; this.#systemLanguage = language;
+  constructor({ paths, confirm, exporter, albums, strategies = {}, language = 'ko', quickSync = false, openUrl = openOnMac, albumSettleMs = SYNC.albumSettleMs }: HostOptions) {
+    this.#openUrl = openUrl; this.#quickSync = quickSync; this.#fixed = strategies; this.#systemLanguage = language;
     this.#paths = paths; this.#confirm = confirm; this.#exporter = exporter; this.#albums = albums; this.#albumSettleMs = albumSettleMs;
     cleanSnapshots();
     this.#store = new Store(paths.databaseFile);
@@ -60,6 +65,11 @@ export class Host {
   #useLanguage(): void { const setting = this.#languageSetting(); setLanguage(setting === 'system' ? this.#systemLanguage : setting); }
 
   readonly #handlers: Handlers = {
+    checkSetup: async () => {
+      const disk = await statfs(this.#paths.databaseDir);
+      return { ...(await new PhotosLibrarySource(this.#paths.library).inspect()), macApp: this.#quickSync, albums: isPhotosAppLibrary(this.#paths.library), lowDisk: isLowDisk(disk) };
+    },
+    openMacSetting: async ({ setting }) => { await this.#openUrl(MAC_SETTINGS[setting]); return null; },
     getOverview: () => readOverview(this.#store),
     listAlbums: () => readAlbums(this.#store),
     listPhotos: (args) => readPhotos(this.#store, args),
@@ -156,7 +166,7 @@ export class Host {
       return null;
     },
     getNames: () => {
-      const saved = readNaming(this.#store), item = (key: string, base: string, theme: boolean) => ({ key, theme, base, name: saved && Object.hasOwn(saved.names, key) ? saved.names[key]! : null, emoji: EMOJI[key] ?? null });
+      const saved = readNaming(this.#store), item = (key: string, base: string, theme: boolean) => ({ key, theme, base, name: saved && Object.hasOwn(saved.names, key) ? saved.names[key]! : null, emoji: EMOJI[key] ?? null, added: !theme && !Object.hasOwn(CATEGORIES, key) });
       return { lost: isNamingLost(this.#store), items: [...readCategories(this.#store).map((x) => item(x.code, baseCategory(x.code, x.name), false)), ...(Object.keys(THEMES) as Theme[]).map((x) => item(themeKey(x), t(THEMES[x]), true))], inAlbums: saved?.inAlbums ?? false };
     },
     getContents: () => readContents(this.#events),
@@ -179,7 +189,8 @@ export class Host {
       this.#events.readNaming();
       return t`이름을 바꿨습니다.`;
     }),
-    addCategory: ({ name }) => this.#events.addCategory(name),
+    addCategory: ({ name }) => { this.#idleOnly(); return this.#events.addCategory(name); },
+    deleteCategory: ({ code }) => { this.#idleOnly(); this.#events.deleteCategory(code); return null; },
     createPlan: ({ limit }) => this.#plans.propose(this.#paths.originalsDir, limit),
     requestApproval: ({ planId }) => {
       const plan = this.#plans.get(planId);

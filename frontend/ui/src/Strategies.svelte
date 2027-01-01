@@ -68,7 +68,7 @@
         {/each}
       </div>
       {#if making?.kind === group.key}
-        {#key making}<CustomStrategyForm kind={making.kind} from={making.from} call={run} onSaved={(id) => saved(group.key, id)} onClose={() => (making = null)} />{/key}
+        {#key making}<CustomStrategyForm kind={making.kind} from={making.from} {revision} call={run} onSaved={(id) => saved(group.key, id)} onClose={() => (making = null)} />{/key}
       {:else}<button type="button" class="btn mt-3" onclick={() => (making = { kind: group.key, from: null })}>{t`직접 만들기`}</button>{/if}
     </fieldset>
   {/each}

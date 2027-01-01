@@ -1,10 +1,12 @@
 <script lang="ts">
-  import type { NameOptions } from '@photo-organizer/api';
-  import { LIMITS, t } from '@photo-organizer/foundation';
+  import type { NameItem, NameOptions } from '@photo-organizer/api';
+  import { emojiOf, hasEmoji, LIMITS, t, withEmoji } from '@photo-organizer/foundation';
   import { untrack } from 'svelte';
+  import AddCategory from './AddCategory.svelte';
+  import EmojiPicker from './EmojiPicker.svelte';
   import type { Call } from './types.ts';
   /** 카테고리와 사진 내용의 이름을 사용자가 정한다. 비우면 기본 이름이다. */
-  let { busy, revision, run, call }: { busy: boolean; revision: number; run: Call; call: Call } = $props();
+  let { busy, revision, run, call, act }: { busy: boolean; revision: number; run: Call; call: Call; act: Call } = $props();
 
   let options = $state<NameOptions | null>(null);
   let draft = $state<Record<string, string>>({});
@@ -22,15 +24,25 @@
     options = next;
   }
   $effect(() => { void revision; untrack(() => void reload()); });
+  /** 이모지를 고르고 있는 항목 */
+  let picking = $state<string | null>(null);
+  /** 기본 이름과 같아지면 비워서 기본 이름을 따르게 한다. */
+  function pick({ key, base }: NameItem, emoji: string): boolean {
+    const next = withEmoji(draft[key]?.trim() || base, emoji);
+    if (next.length > LIMITS.categoryName) return false;
+    draft[key] = next === base ? '' : next;
+    picking = null;
+    return true;
+  }
   /** 이미 이모지가 있는 이름은 그대로 둔다. */
   function decorate() {
-    for (const { key, base, emoji } of options?.items ?? []) { const now = draft[key]?.trim() || base, next = `${emoji} ${now}`; if (emoji && next.length <= LIMITS.categoryName && !/\p{Extended_Pictographic}/u.test(now)) draft[key] = next; }
+    for (const x of options?.items ?? []) if (x.emoji && !hasEmoji(draft[x.key]?.trim() || x.base)) pick(x, x.emoji);
   }
-  const groups = $derived(options ? [{ title: t`카테고리`, items: options.items.filter((x) => !x.theme) }, { title: t`사진 내용`, items: options.items.filter((x) => x.theme) }] : []);
+  const groups = $derived(options ? [{ title: t`카테고리`, own: true, items: options.items.filter((x) => !x.theme) }, { title: t`사진 내용`, own: false, items: options.items.filter((x) => x.theme) }] : []);
 </script>
 
 <h3 class="font-medium">{t`이름 꾸미기`}</h3>
-<p class="muted mb-3">{t`보이는 이름만 바뀌고 분류는 그대로입니다. 비워 두면 기본 이름을 씁니다. 이모지는 ⌃⌘스페이스로 넣을 수 있습니다.`}</p>
+<p class="muted mb-3">{t`보이는 이름만 바뀌고 분류는 그대로입니다. 비워 두면 기본 이름을 씁니다. 이름 앞의 단추로 이모지를 고릅니다.`}</p>
 {#if options}
   {#if options.lost}<p class="mb-3 text-warn">{t`저장된 이름을 읽을 수 없습니다. 이름을 확인하고 다시 저장해 주세요.`}</p>{/if}
   <div class="mb-4 flex gap-2">
@@ -42,10 +54,16 @@
       <legend class="mb-2 font-medium">{group.title}</legend>
       <div class="grid gap-x-6 gap-y-2 lg:grid-cols-2">
         {#each group.items as x (x.key)}
-          <label class="flex items-center gap-3"><span class="muted w-32 shrink-0 truncate" title={x.base}>{x.base}</span>
-            <input class="field min-w-0 flex-1" maxlength={LIMITS.categoryName} placeholder={x.emoji ? `${x.emoji} ${x.base}` : x.base} bind:value={draft[x.key]} /></label>
+          {@const emoji = emojiOf(draft[x.key] || x.base)}
+          <div class="flex items-center gap-2"><span class="muted w-32 shrink-0 truncate" title={x.base}>{x.base}</span>
+            <button type="button" class="btn w-10 shrink-0 px-0" aria-label={t`${x.base} 이모지 고르기`} title={t`이모지 고르기`} aria-expanded={picking === x.key} onclick={() => (picking = picking === x.key ? null : x.key)}>{emoji || '☺'}</button>
+            <input class="field min-w-0 flex-1" aria-label={x.base} maxlength={LIMITS.categoryName} placeholder={x.base} bind:value={draft[x.key]} />
+            {#if x.added}<button type="button" class="btn shrink-0" disabled={busy} aria-label={t`${x.base} 지우기`} onclick={() => act('deleteCategory', { code: x.key })}>{t`지우기`}</button>{/if}</div>
+          {#if picking === x.key}<div class="lg:col-span-2"><EmojiPicker suggested={x.emoji} current={emoji} onPick={(e) => pick(x, e)} onClose={() => (picking = null)} /></div>{/if}
         {/each}
       </div>
+      {#if group.own}<div class="mt-3"><AddCategory {busy} {act} />
+        <p class="muted mt-1">{t`추가하면 바로 저장됩니다. 사건을 열어 이 카테고리로 바꾸거나, '정리 방식' 의 직접 만들기에서 내 규칙에 고르면 사진이 들어갑니다.`}</p></div>{/if}
     </fieldset>
   {/each}
   <label class="mb-3 flex w-fit cursor-pointer items-start gap-2"><input type="checkbox" class="mt-0.5 size-4 accent-accent" bind:checked={inAlbums} />

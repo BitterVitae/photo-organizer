@@ -1,8 +1,9 @@
 import { constants } from 'node:fs';
-import { access, copyFile, mkdtemp, rm, stat } from 'node:fs/promises';
+import { access, copyFile, mkdtemp, open, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { LABEL_CATEGORIES, LIBRARY, c, t } from '@photo-organizer/foundation';
+import type { Setup } from '@photo-organizer/api';
 import { snapshotPrefix } from './snapshots.ts';
 import type { AlbumEntry, Label, LabelKind, PhotoSource, SourceAsset, SourceLibrary } from './types.ts';
 import { albumItemKey } from './types.ts';
@@ -41,6 +42,7 @@ async function exists(path: string): Promise<boolean> {
   return access(path, constants.R_OK).then(() => true, () => false);
 }
 
+export type Inspection = Pick<Setup, 'library' | 'photos' | 'cloud'>;
 export class PhotosLibrarySource implements PhotoSource {
   readonly library: string;
   constructor(library: string) { this.library = library; }
@@ -49,7 +51,7 @@ export class PhotosLibrarySource implements PhotoSource {
     const dir = await mkdtemp(snapshotPrefix());
     try {
       const main = await this.#snapshot(LIBRARY.mainDb, dir, 'main.sqlite');
-      if (!main) throw new Error(t`사진 보관함 DB 를 읽을 수 없습니다: ${this.library}`);
+      if (!main) throw new Error(t`사진 보관함 DB 를 읽을 수 없습니다: ${this.library} 환경설정의 '연결 확인' 에서 이유를 볼 수 있습니다.`);
       const search = await this.#snapshot(LIBRARY.searchDb, dir, 'search.sqlite');
       const labels = search ? readLabels(search) : new Map<string, Label[]>();
       const db = new DatabaseSync(main);
@@ -63,11 +65,32 @@ export class PhotosLibrarySource implements PhotoSource {
     } finally { await rm(dir, { recursive: true, force: true }); }
   }
 
+  /** 읽을 수 있는지와 사진 수, iCloud 에 올라간 사진이 있는지만 본다. 권한이 정해지지 않았으면 여는 순간 macOS 가 묻는다. */
+  async inspect(): Promise<Inspection> {
+    const failed = (library: Inspection['library']): Inspection => ({ library, photos: 0, cloud: 'unknown' });
+    try { await (await open(join(this.library, LIBRARY.mainDb), 'r')).close(); }
+    catch (e) { return failed(['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '') ? 'missing' : 'denied'); }
+    const dir = await mkdtemp(snapshotPrefix());
+    try {
+      const main = await this.#snapshot(LIBRARY.mainDb, dir, 'main.sqlite');
+      if (!main) return failed('denied');
+      const db = new DatabaseSync(main), visible = 'FROM ZASSET WHERE ZTRASHEDSTATE = 0 AND ZHIDDEN = 0';
+      try {
+        const { n } = db.prepare(`SELECT COUNT(*) n ${visible}`).get() as { n: number };
+        // macOS 버전에 따라 이 칸이 없을 수 있다.
+        const cloud = ((): Inspection['cloud'] => { try { return n === 0 ? 'unknown' : db.prepare(`SELECT 1 ${visible} AND ZCLOUDLOCALSTATE = ${LIBRARY.cloudSynced} LIMIT 1`).get() ? 'on' : 'none'; } catch { return 'unknown'; } })();
+        return { library: 'ok', photos: n, cloud };
+      } finally { db.close(); }
+    } catch { return failed('broken'); } finally { await rm(dir, { recursive: true, force: true }); }
+  }
+
   /** 원본 DB 를 직접 열면 -shm 이 바뀔 수 있어 복사본만 연다. */
   async #snapshot(relative: string, dir: string, name: string): Promise<string | null> {
     const from = join(this.library, relative);
     if (!(await exists(from))) return null;
-    for (const s of LIBRARY.sidecars) if (await exists(from + s)) await copyFile(from + s, join(dir, name + s));
+    try { for (const s of LIBRARY.sidecars) if (await exists(from + s)) await copyFile(from + s, join(dir, name + s)); }
+    // macOS 가 권한을 막으면 있는 것은 보여도 읽지 못할 수 있다.
+    catch (e) { if (['EPERM', 'EACCES'].includes((e as NodeJS.ErrnoException).code ?? '')) return null; throw e; }
     return join(dir, name);
   }
 

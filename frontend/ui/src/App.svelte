@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { AlbumInfo, Classification, JobState, LanguageSetting, Overview } from '@photo-organizer/api';
+  import type { AlbumInfo, Classification, JobState, LanguageSetting, Overview, Setup } from '@photo-organizer/api';
   import type { CommandName, Commands, PhotoClient, PhotoFilter } from '@photo-organizer/api/commands';
   import { albumTree, type AlbumFolder } from '@photo-organizer/api/album';
   import { SYNC_NEW_LABEL } from '@photo-organizer/api/plan';
@@ -9,6 +9,7 @@
   import Dashboard from './Dashboard.svelte';
   import EventDetail from './EventDetail.svelte';
   import Events from './Events.svelte';
+  import Guide from './Guide.svelte';
   import Icon, { type IconName } from './Icon.svelte';
   import Photos from './Photos.svelte';
   import Schedules from './Schedules.svelte';
@@ -25,6 +26,10 @@
   let classes = $state<Classification | null>(null);
   let albums = $state<AlbumInfo[]>([]);
   let job = $state<JobState | null>(null);
+  /** 연결을 확인한 결과. 안내와 환경설정이 같이 써서 오가도 남는다. */
+  let setup = $state<Setup | null>(null);
+  /** 읽은 사진이 없으면 현황 대신 시작 안내를 보여 준다. */
+  const starting = $derived(overview !== null && (!overview.lastCollectedAt || overview.total === 0));
   let error = $state('');
   /** 연결이 끊긴 동안만 보인다. */
   let offline = $state('');
@@ -67,7 +72,9 @@
     if (!reply.ok) { offline = reply.message; return; }
     if (offline) { offline = ''; error = ''; }
     job = reply.value;
-    if (before !== undefined && before !== job.finished) await refresh();
+    if (before !== undefined && before !== job.finished) return refresh();
+    // 동기화가 다 끝나기 전이나 다른 프로그램에서 읽었어도 안내를 바로 닫는다.
+    if (starting && (await call('getOverview', {}))?.total) await refresh();
   }
   async function run<N extends CommandName>(name: N, args: Commands[N]['args']) {
     error = '';
@@ -182,13 +189,13 @@
       </div>
       <div class="min-h-0 flex-1 overflow-y-auto p-5">
       {#if view.page === 'dashboard'}
-        <Dashboard {overview} />
+        {#if starting}<Guide bind:setup busy={busy || !job} {run} {call} onSettings={() => (view = { page: 'settings' })} />{:else}<Dashboard {overview} />{/if}
       {:else if view.page === 'sync'}
         <Sync {busy} {revision} {run} {call} unverified={overview?.unverified ?? 0} />
       {:else if view.page === 'schedules'}
         <Schedules {busy} {revision} {run} {call} />
       {:else if view.page === 'settings'}
-        <Settings {busy} {revision} {run} {call} {languageSetting} />
+        <Settings bind:setup {busy} {revision} {run} {call} {act} {languageSetting} />
       {:else if view.page === 'events'}
         {#key view.category}<Events {client} category={view.category} {classes} {busy} {revision} {call} {act} onOpen={(e) => (view = { page: 'event', eventId: e.eventId, ...(category ? { category } : {}) })} />{/key}
       {:else if view.page === 'event'}

@@ -53,9 +53,12 @@ export class FakeLibrary {
       for (const [cat, s] of a.labels ?? [])
         idx.prepare('INSERT INTO ga VALUES (?,?)').run(idx.prepare('INSERT INTO groups VALUES (?,?)').run(cat, s).lastInsertRowid, asset);
     }
+    db.exec(`ALTER TABLE ZASSET ADD COLUMN ZCLOUDLOCALSTATE DEFAULT ${LIBRARY.cloudSynced}`);
     db.close(); idx.close();
     this.setAlbums(Object.fromEntries(assets.map((a) => [a.n, a.albums ?? []])));
   }
+  /** iCloud 사진을 켠 적이 없는 보관함으로 만든다. */
+  neverSynced(): void { const db = new DatabaseSync(join(this.root, LIBRARY.mainDb)); db.exec('UPDATE ZASSET SET ZCLOUDLOCALSTATE=0'); db.close(); }
   /** 앨범을 통째로 다시 만든다. 경로는 '2024/앨범' 꼴이다. inside 를 주면 그 폴더 안에 넣는다. */
   setAlbums(byPhoto: Record<number, string[]>, inside: string[] = []): void {
     const db = new DatabaseSync(join(this.root, LIBRARY.mainDb));

@@ -21,11 +21,22 @@ export const PATHS = {
   unknownDateDir: 'unknown-date',
 } as const;
 
+/** 안내에서 열어 줄 macOS 설정. 여기 있는 것만 연다. */
+export const MAC_SETTINGS = {
+  photos: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Photos',
+  files: 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles',
+  icloud: 'x-apple.systempreferences:com.apple.preferences.AppleIDPrefPane',
+  photosApp: 'photos://',
+} as const;
+export type MacSetting = keyof typeof MAC_SETTINGS;
+
 export const LIBRARY = {
   mainDb: 'database/Photos.sqlite',
   searchDb: 'database/search/psi.sqlite',
   sidecars: ['', '-wal', '-shm'],
   originals: 'originals',
+  /** iCloud 와 맞춘 사진의 ZCLOUDLOCALSTATE */
+  cloudSynced: 1,
   /** 사진 앱이 만들어 둔 작은 이미지. iCloud 에만 있는 사진도 있다. */
   thumbnails: [['resources/derivatives/masters', '_4_5005_c.jpeg'], ['resources/derivatives', '_1_105_c.jpeg']],
   /** Core Data 기준 시각(2001-01-01)과 Unix 기준 시각의 차이(초) */

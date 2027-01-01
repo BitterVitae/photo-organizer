@@ -1,14 +1,14 @@
 <script lang="ts">
   import { describeWhen, newStep, SESSION_HOURS, SPANS, SPLITTABLE, STEPS, type ConditionHints, type GroupingPreview, type Step } from '@photo-organizer/api/custom';
   import { categoryName, CUSTOM, LIMITS, locale, MONTHLY, t } from '@photo-organizer/foundation';
-  import { onMount } from 'svelte';
   import Conditions from './Conditions.svelte';
   import type { Call } from './types.ts';
   /** 묶기의 단계를 사용자가 정한 순서대로 둔다. preview 는 지금 단계와 맞을 때만 넘겨받는다. */
-  let { steps = $bindable(), preview, call }: { steps: Step[]; preview: GroupingPreview | null; call: Call } = $props();
+  let { steps = $bindable(), preview, revision, call }: { steps: Step[]; preview: GroupingPreview | null; revision: number; call: Call } = $props();
 
   let hints = $state<ConditionHints | null>(null), categories = $state<{ code: string; name: string }[]>([]);
-  onMount(() => {
+  $effect(() => {
+    void revision;
     void call('getConditionHints', {}).then((r) => { hints = r ?? null; });
     void call('getClassification', {}).then((r) => { categories = r?.categories.filter((c) => c.code !== 'UNKNOWN') ?? []; });
   });

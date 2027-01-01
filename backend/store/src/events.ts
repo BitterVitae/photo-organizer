@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { AlbumCount, AlbumLayout, Assignment, Classification, EventDraft, EventInfo, EventStatus } from '@photo-organizer/api';
-import { ANALYSIS, CONTENTS, dayMinOf, CATEGORIES, categoryName, currentNames, filedCategory, filedTheme, type Naming, setNames, MONTHLY, type CategoryCode, type Theme, type Language, LANGUAGES, c, contentLanguage, language, localize, msg, setContentLanguage, stored, t } from '@photo-organizer/foundation';
+import { ANALYSIS, CONTENTS, dayMinOf, CATEGORIES, categoryName, currentNames, filedCategory, filedTheme, type Naming, setNames, plainName, MONTHLY, type CategoryCode, type Theme, type Language, LANGUAGES, c, contentLanguage, language, localize, msg, setContentLanguage, stored, t } from '@photo-organizer/foundation';
 import { folderKey, folderName } from '@photo-organizer/library';
 import { albumPaths, yearCategoryLayout } from './layout.ts';
 import { readContentAlbums, saveContents } from './contents.ts';
-import { checkNaming, readCategories, readNaming } from './names.ts';
+import { checkNaming, isNamingLost, readCategories, readNaming, withoutCategory } from './names.ts';
 import type { Store } from './store.ts';
 
 export type PhotoRow = {
@@ -219,14 +219,32 @@ export class Events {
       }
     });
   }
-  addCategory(name: string): { code: string } {
-    const { db } = this.store;
+  addCategory(typed: string): { code: string } {
+    const { db } = this.store, name = plainName(typed), shown = typed.normalize('NFC').trim();
     return this.store.transaction(() => {
       if (db.prepare('SELECT 1 FROM categories WHERE name=?').get(name)) throw new Error(t`이미 있는 카테고리입니다.`);
       const code = `USER_${randomUUID()}`;
-      checkNaming(this.store, currentNames(), [{ code, name }]);
+      if (isNamingLost(this.store)) throw new Error(t`저장된 이름을 읽을 수 없습니다. 환경설정의 '이름 꾸미기' 에서 다시 저장하세요.`);
+      const { names, inAlbums } = currentNames(), saved = checkNaming(this.store, { names: shown === name ? names : { ...names, [code]: shown }, inAlbums }, [{ code, name }]);
       db.prepare('INSERT INTO categories (code, name, sort_order) SELECT ?, ?, MAX(sort_order)+1 FROM categories').run(code, name);
+      this.store.setText('names', JSON.stringify(saved)); setNames(saved);
       return { code };
+    });
+  }
+  deleteCategory(code: string): void {
+    const { db } = this.store;
+    this.store.transaction(() => {
+      if (Object.hasOwn(CATEGORIES, code)) throw new Error(t`기본 카테고리는 지울 수 없습니다.`);
+      const { n } = db.prepare('SELECT COUNT(*) n FROM events WHERE category=?').get(code) as { n: number };
+      if (n) throw new Error(t`이 카테고리를 쓰는 사건이 ${n}개 있습니다. 사건을 다른 카테고리로 옮긴 뒤 지우세요.`);
+      // 읽을 수 없는 정리 방식도 막으려고 글자로 찾는다. 코드는 겹치지 않는 무작위 값이다.
+      if (db.prepare('SELECT 1 FROM custom_strategies WHERE instr(rule, ?) > 0').get(JSON.stringify(code))) throw new Error(t`직접 만든 정리 방식에서 쓰는 카테고리입니다. 그 정리 방식을 먼저 지우세요.`);
+      if (isNamingLost(this.store)) throw new Error(t`저장된 이름을 읽을 수 없습니다. 환경설정의 '이름 꾸미기' 에서 다시 저장하세요.`);
+      const category = readCategories(this.store).find((x) => x.code === code);
+      if (!category) throw new Error(t`없는 카테고리입니다.`);
+      const saved = withoutCategory(this.store, category);
+      db.prepare('DELETE FROM categories WHERE code=?').run(code);
+      this.store.setText('names', JSON.stringify(saved)); setNames(saved);
     });
   }
 

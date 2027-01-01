@@ -1,9 +1,9 @@
-import type { Content, Theme } from '@photo-organizer/foundation';
+import type { Content, MacSetting, Theme } from '@photo-organizer/foundation';
 import type { ProfileName, RunInfo, ScheduleInfo, Scheduler, ScheduleRule } from './schedule.ts';
 import type { ConditionHints, CustomStrategy, GroupingPreview, GroupingRule, LayoutRule } from './custom.ts';
 import type { ContentInfo, Learned, Mark } from './contents.ts';
 import type { StrategyChoice, StrategyOptions } from './strategy.ts';
-import type { AlbumInfo, Classification, EventInfo, EventStatus, JobState, LanguageSetting, LanguageState, NameOptions, Overview, PhotoPage, PlanSummary, QuickSync, Reply } from './types.ts';
+import type { AlbumInfo, Classification, EventInfo, EventStatus, JobState, LanguageSetting, LanguageState, NameOptions, Overview, PhotoPage, PlanSummary, QuickSync, Reply, Setup } from './types.ts';
 
 type PlanRef = { planId: number };
 /** 하나만 고른다. 아무것도 없으면 전체 */
@@ -11,6 +11,10 @@ export type PhotoFilter = { album?: string | undefined; eventId?: string | undef
 
 /** 화면이 부를 수 있는 명령 전부. IPC(Electron)와 HTTP(웹)가 이 표를 같이 쓴다. */
 export type Commands = {
+  /** 보관함을 읽을 수 있는지 본다. 처음이면 macOS 가 사진 접근 권한을 묻는다. 아무것도 바꾸지 않는다. */
+  checkSetup: { args: Record<string, never>; result: Setup };
+  /** 이 Mac 의 설정 화면을 연다. */
+  openMacSetting: { args: { setting: MacSetting }; result: null };
   getOverview: { args: Record<string, never>; result: Overview };
   listAlbums: { args: Record<string, never>; result: AlbumInfo[] };
   listPhotos: { args: PhotoFilter & { offset: number }; result: PhotoPage };
@@ -70,7 +74,10 @@ export type Commands = {
   setContents: { args: { albums: Content[]; labels: Learned }; result: null };
   /** 사진 한 장에 이 내용이 맞는지 정한다. 기준을 다듬는 예시로도 쓴다. 바뀐 내용을 돌려준다. */
   markContent: { args: Mark; result: Theme[] };
+  /** 이모지가 있으면 DB 에는 글자만 두고 적은 그대로는 이름 꾸미기에 저장한다. 앨범에는 이름 꾸미기의 설정을 따라 쓴다. */
   addCategory: { args: { name: string }; result: { code: string } };
+  /** 사용자가 더한 카테고리만, 쓰는 사건과 정리 방식이 없을 때 지운다. 앨범과 사진은 그대로다. */
+  deleteCategory: { args: { code: string }; result: null };
   /** 계획만 만든다. 받을 것이 없으면 null */
   createPlan: { args: { limit?: number | undefined }; result: PlanSummary | null };
   /** Mac 확인 창을 띄운다. 사용자가 그 창에서 승인해야만 실행된다. */
@@ -81,8 +88,8 @@ export type Commands = {
 export type CommandName = keyof Commands;
 
 const NAMES: Record<CommandName, true> = {
-  getOverview: true, listAlbums: true, listPhotos: true, listPlans: true, getJob: true,
-  analyze: true, getClassification: true, listEvents: true, setEventStatus: true, editEvent: true, mergeEvents: true, splitEvent: true, movePhotos: true, addCategory: true, exportAlbums: true, syncNew: true, getQuickSync: true, setQuickSync: true,
+  checkSetup: true, openMacSetting: true, getOverview: true, listAlbums: true, listPhotos: true, listPlans: true, getJob: true,
+  analyze: true, getClassification: true, listEvents: true, setEventStatus: true, editEvent: true, mergeEvents: true, splitEvent: true, movePhotos: true, addCategory: true, deleteCategory: true, exportAlbums: true, syncNew: true, getQuickSync: true, setQuickSync: true,
   getStrategies: true, setStrategies: true, addStrategy: true, deleteStrategy: true, previewLayout: true, previewGrouping: true, getConditionHints: true, getLanguage: true, setLanguage: true, getNames: true, setNames: true, getContents: true, setContents: true, markContent: true,
   listSchedules: true, saveSchedule: true, setScheduleOn: true, deleteSchedule: true, runSchedule: true, addProfile: true, listRuns: true, getScheduler: true, setScheduler: true,
   collect: true, createPlan: true, requestApproval: true, resumePlan: true, cancelPlan: true,

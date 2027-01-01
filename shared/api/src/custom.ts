@@ -14,7 +14,8 @@ export const LAYOUT_PARTS = {
 export type LayoutPart = keyof typeof LAYOUT_PARTS;
 
 /** 사용자가 정한 이름. 줄바꿈 같은 제어 문자는 폴더 이름과 확인 창을 어지럽힌다. */
-export const NAMES = z.record(z.string().min(1), z.string().trim().max(LIMITS.categoryName).regex(/^\P{Cc}*$/u));
+export const NAME = z.string().trim().max(LIMITS.categoryName).regex(/^\P{Cc}*$/u);
+export const NAMES = z.record(z.string().min(1), NAME);
 /** 저장하는 모양. used 는 앨범에 쓴 적이 있는 이름과 그 주인이다. */
 export const NAMING = z.strictObject({ names: NAMES, inAlbums: z.boolean(), used: z.record(z.string(), z.strictObject({ key: z.string(), name: z.string() })) });
 export type SavedNaming = z.infer<typeof NAMING>;

@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
-import { type ContentInfo, type PhotoPage,  type ConditionHints, type GroupingPreview, DEFAULT_SCHEDULE, nextRun, SCHEDULE_FAILED, SCHEDULE_SYNCED, type Classification, type EventInfo, type PlanSummary, type RunInfo, type ScheduleInfo, type ScheduleRule, type StrategyOptions } from '@photo-organizer/api';
+import { type NameOptions, type Setup, type Overview, type ContentInfo, type PhotoPage,  type ConditionHints, type GroupingPreview, DEFAULT_SCHEDULE, nextRun, SCHEDULE_FAILED, SCHEDULE_SYNCED, type Classification, type EventInfo, type PlanSummary, type RunInfo, type ScheduleInfo, type ScheduleRule, type StrategyOptions } from '@photo-organizer/api';
 import type { AlbumRequest, AlbumResult, AlbumWriter } from '@photo-organizer/engine';
-import { contentLanguage, ENV, GATEWAY, language, LIBRARY, SCHEDULE, setContentLanguage, setLanguage, setNames, SYNC } from '@photo-organizer/foundation';
+import { LIMITS, contentLanguage, ENV, GATEWAY, language, LIBRARY, SCHEDULE, setContentLanguage, setLanguage, setNames, SYNC, MAC_SETTINGS } from '@photo-organizer/foundation';
 import { readContentAlbums, Events, Schedules, Store } from '@photo-organizer/store';
 import { FakeLibrary, id, type FakeAsset } from '@photo-organizer/library/testing';
 import type { ApprovalRequest, Confirm } from './confirm.ts';
@@ -19,16 +19,29 @@ import { resolvePaths } from './paths.ts';
 import { readChoice, strategiesOf } from './strategies.ts';
 
 const assets: FakeAsset[] = [{ n: 1, utc: '2024-02-18T03:00:00Z', albums: ['2024/2024 등산'] }, { n: 2, utc: '2024-02-19T03:00:00Z', hidden: true }];
-function setup(t: TestContext, confirm: Confirm, albums: AlbumWriter = { add: async () => { throw new Error('unused'); } }, photos = assets, quickSync = false) {
+function setup(t: TestContext, confirm: Confirm, albums: AlbumWriter = { add: async () => { throw new Error('unused'); } }, photos = assets, quickSync = false, openUrl?: (url: string) => Promise<void>) {
   const lib = new FakeLibrary(photos, { thumbnails: true }), data = mkdtempSync(join(tmpdir(), 'host-'));
   const paths = resolvePaths({ [ENV.library]: lib.root, [ENV.dataDir]: data });
-  const open = () => new Host({ paths, confirm, albums, quickSync, albumSettleMs: 1, exporter: { export: async () => { throw new Error('unused'); } } });
+  const open = () => new Host({ paths, confirm, albums, quickSync, ...(openUrl ? { openUrl } : {}), albumSettleMs: 1, exporter: { export: async () => { throw new Error('unused'); } } });
   const host = open();
   t.after(async () => { await host.close(); lib.dispose(); rmSync(data, { recursive: true, force: true }); });
   const ok = async (name: string, args: unknown = {}) => { const r = await host.handle(name, args); assert.ok(r.ok, r.ok ? '' : r.message); return r.value; };
   return { host, paths, ok, open, data, lib };
 }
 
+test('시작하기 전에 보관함과 iCloud 상태를 읽기만 해서 알려 준다', async (t) => {
+  const opened: string[] = [], { ok, lib, paths, host } = setup(t, async () => '', undefined, undefined, false, async (url) => { opened.push(url); });
+  const main = join(paths.library, LIBRARY.mainDb), check = async () => await ok('checkSetup') as Setup, before = [readFileSync(main), readdirSync(join(main, '..')).sort()];
+  const first = await check(); assert.deepEqual([first.library, first.photos, first.cloud, first.macApp, first.albums], ['ok', 1, 'on', false, false], '가린 사진은 세지 않는다');
+  assert.deepEqual([readFileSync(main), readdirSync(join(main, '..')).sort()], before, '보관함을 바꾸지 않는다');
+  assert.equal((await ok('getOverview') as Overview).lastCollectedAt, null);
+  lib.neverSynced(); assert.equal((await check()).cloud, 'none');
+  chmodSync(main, 0); assert.equal((await check()).library, 'denied'); chmodSync(main, 0o600);
+  writeFileSync(main, '망가진 파일'.repeat(200)); assert.equal((await check()).library, 'broken');
+  rmSync(main); assert.equal((await check()).library, 'missing');
+  await ok('openMacSetting', { setting: 'photos' }); assert.deepEqual(opened, [MAC_SETTINGS.photos]);
+  assert.equal((await host.handle('openMacSetting', { setting: 'https://example.com' })).ok, false); assert.equal(opened.length, 1, '정해 둔 설정만 연다');
+});
 test('승인 창에서 승인을 눌러야만 동기화한다', async (t) => {
   let answer = '';
   const shown: ApprovalRequest[] = [];
@@ -625,6 +638,37 @@ test('이름을 바꿔도 분류는 그대로고, 앨범에 쓰면 만든 앨범
   const db = new DatabaseSync(files.databaseFile); db.prepare("UPDATE settings SET value='{' WHERE name='names'").run(); db.close();
   await ok('syncNew'); await host.idle(); assert.equal(host.job.last?.ok, false); assert.match(host.job.last!.message, /저장된 이름/);
   assert.equal(await set({}, false), true); assert.equal(await daily(), '일상');
+});
+test('카테고리를 이모지와 함께 더하고, 쓰지 않는 것만 지운다', async (t) => {
+  const { host, ok } = setup(t, async () => ''); t.after(() => setNames({ names: {}, inAlbums: false }));
+  const item = async (code: string) => (await ok('getNames') as NameOptions).items.find((x) => x.key === code), add = async (args: object) => (await ok('addCategory', args) as { code: string }).code;
+  const refused = async (name: string, args: object, why: RegExp) => { const r = await host.handle(name, args); assert.match(r.ok ? '성공' : r.message, why); };
+  await ok('collect'); await host.idle(); await ok('analyze'); await host.idle();
+  const code = await add({ name: '💍 결혼식' });
+  assert.deepEqual(await item(code), { key: code, theme: false, base: '결혼식', name: '💍 결혼식', emoji: null, added: true }); assert.equal((await item('DAILY'))!.added, false);
+  assert.equal((await ok('getClassification') as Classification).categories.find((x) => x.code === code)!.name, '💍 결혼식');
+  for (const args of [{ name: '💍 ' }, { name: '가\n족' }, { name: '가'.repeat(LIMITS.categoryName + 1) }]) await refused('addCategory', args, /값이/);
+  await refused('addCategory', { name: '결혼식' }, /이미 있는/);
+  await refused('deleteCategory', { code: 'DAILY' }, /기본/);
+  const [event] = await ok('listEvents') as EventInfo[]; await ok('editEvent', { eventId: event!.eventId, category: code });
+  await refused('deleteCategory', { code }, /사건이 1개/);
+  await ok('editEvent', { eventId: event!.eventId, category: 'DAILY' });
+  const { id } = await ok('addStrategy', { strategy: { kind: 'classifier', name: '내 것', rule: { steps: [{ use: 'rule', title: '식', category: code, span: 'day', perDay: 1, when: { on: 'group', not: false, join: 'and', items: [{ on: 'months', not: false, in: [1] }] } }] } } }) as { id: string };
+  await refused('deleteCategory', { code }, /정리 방식/);
+  await ok('deleteStrategy', { id }); await ok('deleteCategory', { code });
+  assert.equal(await item(code), undefined); await refused('deleteCategory', { code }, /없는/);
+  assert.equal((await item(await add({ name: '결혼식' })))!.name, null, '지운 이름은 다시 쓸 수 있고 이모지는 남지 않는다');
+});
+test('지운 카테고리의 앨범이 있으면 다른 항목이 그 이름을 쓰지 못하고, 없으면 다시 쓸 수 있다', async (t) => {
+  const { host, ok, paths } = await quickApp(t, () => SYNC.approvalWord); t.after(() => setNames({ names: {}, inAlbums: false }));
+  const set = async (names: Record<string, string>, inAlbums: boolean) => { await ok('setNames', { names, inAlbums }); await host.idle(); return host.job.last!; };
+  const add = async (name: string) => (await ok('addCategory', { name }) as { code: string }).code, album = (path: string) => { const db = new DatabaseSync(paths.databaseFile); db.prepare("INSERT INTO app_albums (album_path, album_id) VALUES (?, ?)").run(path, path); db.close(); };
+  await ok('syncNew'); await host.idle();
+  const family = await add('가족'); album('2026/03월/가족'); await ok('deleteCategory', { code: family });
+  assert.match((await set({ OUTING: '가족' }, true)).message, /이미 쓰는/);
+  const again = await add('👪 가족'); assert.equal((await set({}, true)).ok, true, '같은 이름으로 다시 더하면 이어서 쓴다'); await ok('deleteCategory', { code: again });
+  assert.match((await set({ OUTING: '가족' }, true)).message, /이미 쓰는/, '두 번 지워도 막는다');
+  await ok('deleteCategory', { code: await add('💍 결혼식') }); await add('💍 결혼식');
 });
 test('언어를 바꾸면 화면만 바뀌고, 이미 확정한 사건이 있으면 이름의 언어는 그대로다', async (t) => {
   const { host, ok } = setup(t, async () => '');

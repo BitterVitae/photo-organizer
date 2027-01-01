@@ -1,13 +1,14 @@
 <script lang="ts">
-  import type { LanguageSetting } from '@photo-organizer/api';
+  import type { LanguageSetting, Setup } from '@photo-organizer/api';
   import type { Scheduler } from '@photo-organizer/api/schedule';
   import { LANGUAGES, t } from '@photo-organizer/foundation';
+  import Connection from './Connection.svelte';
   import Contents from './Contents.svelte';
   import Names from './Names.svelte';
   import QuickSync from './QuickSync.svelte';
   import Strategies from './Strategies.svelte';
   import type { Call } from './types.ts';
-  let { busy, revision, run, call, languageSetting }: { busy: boolean; revision: number; run: Call; call: Call; languageSetting: LanguageSetting } = $props();
+  let { setup = $bindable(), busy, revision, run, call, act, languageSetting }: { setup: Setup | null; busy: boolean; revision: number; run: Call; call: Call; act: Call; languageSetting: LanguageSetting } = $props();
 
   let scheduler = $state<Scheduler | null>(null);
   const load = async () => { scheduler = (await call('getScheduler', {})) ?? scheduler; };
@@ -35,12 +36,17 @@
   <p class="muted mt-1">{t`화면의 언어입니다. 이미 확정한 사건과 만든 앨범의 이름은 바뀌지 않습니다.`}</p>
 </section>
 <section class="card mb-4 text-body">
+  <h3 class="font-medium">{t`연결 확인`}</h3>
+  <p class="muted mb-3">{t`이 Mac 의 사진 앱을 읽을 수 있는지, iCloud 에 올라간 사진이 있는지 봅니다.`}</p>
+  <Connection {call} bind:setup />
+</section>
+<section class="card mb-4 text-body">
   <h3 class="mb-2 font-medium">{t`동기화와 예약`}</h3>
   <QuickSync {busy} {revision} {run} {call} />
   {#if scheduler}
     <label class="mt-3 flex w-fit cursor-pointer items-center gap-2 font-medium"><input type="checkbox" class="size-4 accent-accent" checked={scheduler.heavyOnBattery} onchange={(e) => setBattery(e.currentTarget)} />{t`배터리로 쓸 때도 예약한 동기화와 복사 실행`}</label>
   {/if}
 </section>
-<section class="card mb-4 text-body"><Names {busy} {revision} {run} {call} /></section>
+<section class="card mb-4 text-body"><Names {busy} {revision} {run} {call} {act} /></section>
 <section class="card mb-4 text-body"><Contents {busy} {revision} {run} {call} /></section>
 <section class="card text-body"><Strategies {busy} {revision} {run} {call} /></section>

@@ -7,7 +7,7 @@
 
 <header class="mb-4">
   <h2 class="heading">{t`현황`}</h2>
-  <p class="muted">{overview?.lastCollectedAt ? t`마지막으로 읽은 시각 ${new Date(overview.lastCollectedAt).toLocaleString(locale())}` : t`아직 보관함을 읽지 않았습니다. 왼쪽 위의 버튼을 누르면 시작합니다.`}</p>
+  <p class="muted">{overview?.lastCollectedAt ? t`마지막으로 읽은 시각 ${new Date(overview.lastCollectedAt).toLocaleString(locale())}` : ''}</p>
 </header>
 <div class="mb-4 grid grid-cols-3 gap-3">
   {#each tiles as [label, value] (label)}

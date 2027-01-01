@@ -46,7 +46,9 @@ pnpm install:mac      # installs into /Applications
 
 ### First sync
 
-1. Open **Photo Organizer** and allow access when macOS asks about your photos and controlling the Photos app.
+The app organizes the Photos library of the person signed in to the Mac. It never asks for an Apple Account email or password.
+
+1. Open **Photo Organizer**. Until the library has been read, **Overview** shows a short guide. Click **Check connection** and allow access when macOS asks. If something is missing, such as permission or iCloud Photos, the guide says what it is and opens the right settings.
 2. Choose how to organize in **Settings**. It is best to decide on the folder structure before the first sync, because albums already in Photos are never moved or deleted.
 3. Click **Sync new photos**. The app reads your library and groups it into events.
 4. Check what will be added and approve it. You are asked twice: once for albums in Photos, and once for folders on your Mac.
@@ -168,9 +170,10 @@ A food photo from a hike belongs in both places. The app looks at all photos fro
 
 <img src="docs/images/names.png" width="860" alt="Settings screen where each category has its own name with an emoji">
 
-In **Settings → Names**, rename any category or photo type. For example, show `Trips abroad` as `✈️ World trips`. **Add suggested emoji** decorates all of them at once.
+In **Settings → Names**, rename any category or photo type. For example, show `Trips abroad` as `✈️ World trips`. Click the button before a name to pick an emoji, or **Add suggested emoji** to decorate all of them at once.
 
 - Only the name changes. Grouping stays the same, and an empty name goes back to the default.
+- **Add your own categories** with an emoji, such as `💍 Weddings`. To fill one, change an event's category, or choose it in one of your own rules. You can delete a category you added once no event or rule uses it.
 - Names appear only in this app unless you turn on **Also use in Photos albums and folders**. Albums made before keep their old names, so the next sync creates new ones. The app asks first if that affects albums you already have.
 - A name that albums already use for something else is refused, so photos never get mixed.
 
@@ -488,7 +491,9 @@ pnpm install:mac      # 응용 프로그램 폴더에 설치
 
 ### 처음 동기화하기
 
-1. **Photo Organizer** 를 열고, macOS 가 사진 접근과 사진 앱 제어 권한을 물으면 허용합니다.
+지금 Mac 에 로그인한 사용자의 사진 앱을 읽어 정리합니다. Apple 계정의 아이디와 비밀번호는 묻지 않습니다.
+
+1. **Photo Organizer** 를 엽니다. 보관함을 읽기 전에는 **현황**에 시작 안내가 나옵니다. **연결 확인하기**를 누르고 macOS 가 권한을 물으면 허용합니다. 권한이 없거나 iCloud 사진이 꺼져 있는 것 같으면 무엇이 문제인지 알려 주고 해당 설정을 열어 줍니다.
 2. **환경설정**에서 정리 방식을 고릅니다. 이미 만든 앨범은 옮기거나 지우지 않으므로 폴더 구성은 처음에 정하는 것이 좋습니다.
 3. **새 사진 동기화**를 누릅니다. 보관함을 읽고 사건으로 묶습니다.
 4. 무엇을 더하는지 확인하고 승인합니다. 사진 앱 앨범과 Mac 폴더를 한 번씩, 두 번 묻습니다.
@@ -610,9 +615,10 @@ TypeScript 로 만들려면 [TypeScript 로 만들기](#typescript-로-만들기
 
 <img src="docs/images/ko/names.png" width="860" alt="카테고리마다 이모지를 붙인 이름을 정하는 환경설정 화면">
 
-**환경설정 → 이름 꾸미기**에서 카테고리와 사진 내용의 이름을 바꿉니다. 예를 들어 `해외여행` 을 `✈️ 세계여행` 으로 보이게 할 수 있습니다. **추천 이모지 붙이기**를 누르면 한 번에 꾸며집니다.
+**환경설정 → 이름 꾸미기**에서 카테고리와 사진 내용의 이름을 바꿉니다. 예를 들어 `해외여행` 을 `✈️ 세계여행` 으로 보이게 할 수 있습니다. 이름 앞의 단추로 이모지를 고르거나, **추천 이모지 붙이기**로 한 번에 꾸밉니다.
 
 - 이름만 바뀌고 분류는 그대로입니다. 비우면 기본 이름으로 돌아갑니다.
+- `💍 결혼식` 처럼 **카테고리를 직접 더할 수 있습니다**. 사건의 카테고리를 바꾸거나 내 규칙에서 고르면 사진이 들어갑니다. 더한 카테고리는 쓰는 사건과 규칙이 없을 때 지울 수 있습니다.
 - **사진 앱 앨범과 폴더 이름에도 쓰기**를 켜지 않으면 이 앱에서만 보입니다. 전에 만든 앨범의 이름은 바뀌지 않으므로, 켜면 다음 동기화 때 새 앨범이 생깁니다. 이미 만든 앨범이 달라질 때는 먼저 묻습니다.
 - 다른 항목의 앨범이 이미 쓰는 이름은 받지 않아 사진이 섞이지 않습니다.
 
