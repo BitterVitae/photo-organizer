@@ -119,3 +119,18 @@ test('사용자가 지운 앨범만 다시 만들 수 있고, 남은 앨범에�
   assert.equal(events.appAlbumId(kept), 'kept/L0/040');
   assert.deepEqual([...events.newAlbums().keys()].sort(), ['2024/맛집·음식/05월', '2024/해외여행/05-02 일본 여행', '2024/해외여행/05-03 일본 여행']);
 });
+test('규칙에 따른 이동은 수정 표시 없이 옮기고, 그사이 사건이 바뀌었으면 전부 그만둔다', async (t) => {
+  const { events, travel } = await setup(t), to = travel()[0]!.eventId, daily = () => events.list('DAILY')[0]!, from = daily().eventId;
+  const move = (n: number, source = from) => ({ photoId: id(n), from: source, to, confidence: 0.8, reason: '공항' });
+  assert.throws(() => events.adopt([move(5)]), /다시 미리/, '확정하지 않은 사건');
+  events.confirmShown(events.list().filter((e) => e.eventId === from || e.eventId === to));
+  events.adopt([move(5)]);
+  assert.deepEqual([travel()[0]!.count, travel()[0]!.edited, travel()[0]!.status, travel()[0]!.startDate, daily().count, daily().edited], [4, false, 'confirmed', '2024-03-05', 4, false]);
+  events.adopt([move(4)]);
+  assert.equal(daily().count, 3, '이어서 또 옮길 수 있다');
+  assert.throws(() => events.adopt([move(3), move(4)]), /다시 미리/, '이미 옮긴 사진');
+  assert.throws(() => events.adopt([1, 2, 3].map((n) => move(n))), /비게/);
+  assert.equal(daily().count, 3);
+  events.edit(to, { title: '고침' });
+  assert.throws(() => events.adopt([move(3)]), /다시 미리/, '사용자가 고친 사건');
+});

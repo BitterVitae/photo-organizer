@@ -2,7 +2,7 @@ import { DATE_CONFIDENCE } from './defaults.ts';
 
 /** 사건 분석의 기준값·분류·라벨 묶음. 바꾸면 version 을 올려 어떤 기준으로 나온 결과인지 남긴다. */
 export const ANALYSIS = {
-  version: 'rules-3',
+  version: 'rules-4',
   /** 자정을 넘긴 활동을 같은 날로 보려고 하루의 시작을 늦춘다. */
   dayStartHour: 4,
   /** 날짜 신뢰도가 이 값 이하면 날짜를 모르는 것으로 본다(DATE_CONFIDENCE.conflict). */
@@ -25,6 +25,14 @@ export const ANALYSIS = {
   },
   /** 그날의 주된 활동 판정. dominantShare 이상이면 그날의 나머지도 따르고, weakShare 보다 적으면 사건으로 보지 않는다. */
   day: { dominantShare: 0.5, weakShare: 0.3, minPhotos: 5, joinHours: 3 },
+  /**
+   * 출발·도착 지점 예외: 타지 일정(여행·출장 등)의 시작 전·끝난 뒤 이 시간 안에 찍은 사진은 그 일정이다. nearKm·stayHours 는 거기서 함께 찍은 사진의 범위.
+   * 공항은 시차와 긴 비행 때문에 길다. 역·터미널은 평소에도 지나는 곳이라 짧고 좁게 본다.
+   */
+  hubs: {
+    airport: { beforeHours: 24, afterHours: 36, nearKm: 1.5, stayHours: 2 },
+    ground: { beforeHours: 6, afterHours: 6, nearKm: 0.5, stayHours: 1 },
+  },
   /** 당일치기 국내여행으로 볼 최소 장수. 이보다 적으면 일상이다. */
   dayTripMin: 4,
   /** 여행에서 등산 말고 다른 사진이 이보다 적으면 등산 하나로 본다. */
@@ -85,7 +93,15 @@ export const ACTIVITY_LABELS = {
   hikingScene: ['하이킹', '하이킹 장비', '등산', '산', '능선', '산맥', '산악 지대', '산꼭대기', '고지', '아레트', '육괴', '골짜기', '트레일'],
   exhibition: ['박물관', '미술관', '갤러리'],
   performance: ['공연', '콘서트'],
+  airport: ['공항'],
+  station: ['기차역'],
+  subway: ['시내 철도'],
 } as const;
 /** 이름에 이 말이 있으면 전시 장소로 본다. */
 export const EXHIBITION_PLACE = /미술관|박물관|갤러리/;
+/** 출발·도착 지점의 이름. '서울역' 같은 역 이름은 지하철역과 구분할 수 없어 쓰지 않고 사진 앱의 기차역 장면으로만 본다. */
+export const AIRPORT_PLACE = /공항(?=$|[\s\d(,·-]|제\s?\d|여객|국내선|국제선|터미널)|airport/i;
+export const GROUND_HUB_PLACE = /휴게소|터미널|KTX|SRT/;
+/** 이름에 공항·터미널이 들어 있지만 평소에 가는 곳 */
+export const NOT_HUB_PLACE = /(공항|터미널).*역$|시장|몰|마트|아울렛|백화점|호텔|상가|철도|고속도로|사거리|물류|화물|hotel|market|mall/i;
 export const MOUNTAIN_PLACE = /(산|봉|악)$/;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ANALYSIS, CONFIDENCE_BANDS } from '@photo-organizer/foundation';
+import { AIRPORT_PLACE, ANALYSIS, CONFIDENCE_BANDS, GROUND_HUB_PLACE, NOT_HUB_PLACE } from '@photo-organizer/foundation';
 import { analyze, type AnalysisPhoto } from './analyze.ts';
 
 type Spot = Pick<AnalysisPhoto, 'lat' | 'lon' | 'country' | 'province'>;
@@ -129,4 +129,91 @@ test('등산하는 날 메신저로 받은 산·인물 사진은 그 등산이�
 test('해외여행 중간에 국내로 찍힌 사진은 그 해외여행이고, 몇 장뿐인 당일 외출은 일상이다', () => {
   const odd = shot('2026-01-10T12:00', BUSAN), few = shot('2026-01-20T12:00', BUSAN), { of } = run(day('2026-01-10', TOKYO), day('2026-01-11', TOKYO), [odd, few]);
   assert.equal(of(odd).category, 'TRAVEL_ABROAD'); assert.equal(of(few).category, 'DAILY');
+});
+
+const INCHEON: Spot = { lat: 37.46, lon: 126.44, country: '대한민국', province: '인천광역시' };
+const airport = (at: string, more: Partial<AnalysisPhoto> = {}) => shot(at, INCHEON, { places: ['인천국제공항'], ...more });
+const japan = () => ['11', '12', '13'].map((d) => day(`2026-06-${d}`, TOKYO)).flat();
+test('출국 전날 밤과 귀국한 다음 날의 공항 사진은 그 여행이고, 집에서 찍은 사진은 일상이다', () => {
+  const out = airport('2026-06-10T22:00'), meal = shot('2026-06-10T21:00', INCHEON, { labels: ['음식'] }), back = airport('2026-06-14T10:00');
+  const before = shot('2026-06-10T12:00', SEOUL), home = shot('2026-06-14T12:00', SEOUL), { trips, of } = run(japan(), [out, meal, back, before, home]);
+  assert.equal(trips.length, 1);
+  for (const p of [out, meal, back]) assert.equal(of(p), trips[0]);
+  assert.deepEqual([trips[0]!.title, trips[0]!.startDate, trips[0]!.endDate], ['일본 여행', '2026-06-10', '2026-06-14']);
+  assert.match(trips[0]!.photos.find((p) => p.photoId === back.id)!.reason, /공항/);
+  for (const p of [before, home]) assert.equal(of(p).category, 'DAILY');
+  assert.ok(trips[0]!.confidence >= CONFIDENCE_BANDS[0].min);
+});
+test('위치가 없어도 공항 장면이면 여행에 붙고, 국내여행의 공항도 같다', () => {
+  const scene = shot('2026-06-10T23:00', NOWHERE, { labels: ['공항'] });
+  assert.equal(run(japan(), [scene]).of(scene).category, 'TRAVEL_ABROAD');
+  const gimpo = shot('2026-05-20T19:00', SEOUL, { places: ['김포공항'] }), jeju = [...day('2026-05-21', JEJU), ...day('2026-05-22', JEJU)];
+  assert.equal(run(jeju, [gimpo]).of(gimpo).title, '제주특별자치도 여행');
+});
+test('여행과 이어지지 않은 공항 사진과 이름만 공항인 곳은 여행에 넣지 않는다', () => {
+  const pickup = airport('2026-06-20T15:00'), market = shot('2026-06-10T20:00', SEOUL, { places: ['공항시장'] }), station = shot('2026-06-10T20:10', SEOUL, { places: ['김포공항역'] });
+  const { of } = run(japan(), [pickup, market, station]);
+  for (const p of [pickup, market, station]) assert.equal(of(p).category, 'DAILY');
+});
+test('이어진 두 여행 사이의 공항 사진은 시간이 가까운 여행에 붙는다', () => {
+  const near = airport('2026-06-14T09:00'), busan = [...day('2026-06-15', BUSAN), ...day('2026-06-16', BUSAN)], { of } = run(japan(), busan, [near]);
+  assert.equal(of(near).title, '일본 여행');
+});
+test('생활권에서 먼 공항이라 당일 여행처럼 묶인 사진도, 시차로 시각이 뒤바뀐 출국 사진도 그 여행이다', () => {
+  const far = ['05:00', '05:20', '05:40', '06:00'].map((t) => shot(`2026-06-11T${t}`, BUSAN, { places: ['김해국제공항'] }));
+  const trip = run(japan(), far);
+  assert.equal(trip.trips.length, 1); assert.ok(far.every((p) => trip.of(p) === trip.trips[0]));
+  const LA: Spot = { lat: 34.05, lon: -118.24, country: '미국', province: '캘리포니아' };
+  const leave = airport('2026-07-01T20:00'), { of } = run(day('2026-07-01', LA, [15, 17]), day('2026-07-02', LA), [leave]);
+  assert.equal(of(leave).title, '미국 여행');
+});
+test('기차·버스로 간 타지 일정도 출발역과 도착 터미널이 들어가고, 평소의 역과 근처 사진은 일상이다', () => {
+  const trip = () => [...day('2026-06-16', BUSAN), ...day('2026-06-17', BUSAN)];
+  const first = Math.min(...trip().map((p) => Number(p.local!.slice(11, 13)))), last = Math.max(...trip().map((p) => Number(p.local!.slice(11, 13))));
+  const hh = (n: number) => String(n).padStart(2, '0');
+  const leave = shot(`2026-06-16T${hh(first - 3)}:00`, SEOUL, { labels: ['기차역'] }), back = shot(`2026-06-17T${hh(last + 3)}:30`, SEOUL, { places: ['서울고속버스터미널'] });
+  const subway = shot(`2026-06-16T${hh(first - 3)}:10`, NOWHERE, { labels: ['기차역', '시내 철도'] }), dayBefore = shot('2026-06-15T12:00', SEOUL, { labels: ['기차역'] });
+  const { trips, of } = run(trip(), [leave, back, dayBefore]);
+  assert.equal(trips.length, 1);
+  for (const p of [leave, back]) assert.equal(of(p), trips[0]);
+  assert.equal(of(dayBefore).category, 'DAILY');
+  assert.ok(!/역·터미널/.test(run(trip(), [subway]).of(subway).photos.find((p) => p.photoId === subway.id)!.reason));
+});
+const DAEJEON: Spot = { lat: 36.35, lon: 127.38, country: '대한민국', province: '대전광역시' };
+test('공항이 생활권에서 멀어 이틀에 걸친 국내여행처럼 묶여도 그 여행 하나다', () => {
+  const live = Array.from({ length: 20 }, (_, i) => day(`2026-03-${String(i + 1).padStart(2, '0')}`, DAEJEON)).flat();
+  const hubs = [airport('2026-06-10T22:00'), airport('2026-06-11T07:00'), airport('2026-06-13T22:00')], photos = [...live, ...japan(), ...hubs];
+  const trips = analyze(photos).filter((e) => e.category.startsWith('TRAVEL'));
+  assert.equal(trips.length, 1); assert.equal(trips[0]!.title, '일본 여행');
+  for (const h of hubs) assert.ok(trips[0]!.photos.some((p) => p.photoId === h.id));
+});
+test('여행 다음 날의 다른 당일 여행은 공항 사진이 많아도 먹히지 않는다', () => {
+  const jeju = ['09:00', '09:10', '18:00'].map((t) => shot(`2026-06-14T${t}`, JEJU, { places: ['제주국제공항'] })), beach = ['12:00', '13:00', '14:00'].map((t) => shot(`2026-06-14T${t}`, JEJU));
+  const { of } = run(japan(), jeju, beach);
+  for (const p of [...jeju, ...beach]) assert.equal(of(p).category, 'TRAVEL_DOMESTIC');
+});
+test('전날 공항 사진이 붙어도 출발일 아침 사진은 여행에 남는다', () => {
+  const morning = shot('2026-06-11T07:30', SEOUL), trip = [...day('2026-06-11', TOKYO, [12, 15, 18]), ...day('2026-06-12', TOKYO)];
+  assert.equal(run(trip, [morning]).of(morning).category, 'TRAVEL_ABROAD');
+  assert.equal(run(trip, [morning, airport('2026-06-10T14:00')]).of(morning).category, 'TRAVEL_ABROAD');
+});
+test('공항 근처의 집, 위치를 모르는 귀가 뒤 사진, 귀가 뒤 마중 나간 공항은 일상이다', () => {
+  const MAGOK: Spot = { ...SEOUL, lat: 37.56, lon: 126.82 }, GIMPO: Spot = { ...SEOUL, lat: 37.56, lon: 126.80 };
+  const jeju = [...day('2026-05-21', JEJU), ...day('2026-05-22', JEJU)], gimpo = shot('2026-05-22T21:30', GIMPO, { places: ['김포국제공항'] }), house = shot('2026-05-22T23:00', MAGOK);
+  const near = run(jeju, [gimpo, house]);
+  assert.equal(near.of(gimpo).category, 'TRAVEL_DOMESTIC'); assert.equal(near.of(house).category, 'DAILY');
+  const back = airport('2026-06-14T09:00'), unknown = shot('2026-06-14T10:30', NOWHERE, { labels: ['음식'] }), home = shot('2026-06-14T12:00', SEOUL), pickup = airport('2026-06-14T20:00');
+  const { of } = run(japan(), [back, unknown, home, pickup]);
+  assert.equal(of(back).category, 'TRAVEL_ABROAD');
+  for (const p of [unknown, home, pickup]) assert.equal(of(p).category, 'DAILY');
+});
+test('마지막 날을 전시로 보내도 돌아오는 역은 여행이다', () => {
+  const show = [13, 14, 15, 16, 17].map((h) => shot(`2026-06-17T${h}:00`, BUSAN, { places: ['부산시립미술관'], labels: ['미술관'] })), station = shot('2026-06-17T20:30', SEOUL, { labels: ['기차역'] });
+  assert.equal(run(day('2026-06-16', BUSAN), day('2026-06-17', BUSAN, [10]), show, [station]).of(station).category, 'TRAVEL_DOMESTIC');
+});
+test('출발·도착 지점의 이름만 알아본다', () => {
+  const kind = (x: string) => NOT_HUB_PLACE.test(x) ? null : AIRPORT_PLACE.test(x) ? 'air' : GROUND_HUB_PLACE.test(x) ? 'ground' : null;
+  for (const x of ['인천국제공항', '인천공항 제1여객터미널', '인천공항제1여객터미널', '제주공항국내선', '김포공항(국내선)', 'Narita Airport']) assert.equal(kind(x), 'air', x);
+  for (const x of ['동서울터미널', '서울고속버스터미널', '목포연안여객선터미널', '시외버스공용터미널', '죽암휴게소']) assert.equal(kind(x), 'ground', x);
+  for (const x of ['롯데몰 김포공항', '인천국제공항철도', '인천국제공항고속도로', '인천공항1터미널역', '김포공항역', '공항시장', '공항동', '고속터미널 지하상가', '고속터미널(경부선)역', '버스터미널사거리', 'Airport Hotel', '서울역']) assert.equal(kind(x), null, x);
 });

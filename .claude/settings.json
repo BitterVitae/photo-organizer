@@ -10,5 +10,16 @@
       "Bash(pnpm cli albums:*)",
       "Bash(npm run cli -- albums:*)"
     ]
+  },
+  "extraKnownMarketplaces": {
+    "harness-marketplace": {
+      "source": {
+        "source": "github",
+        "repo": "revfactory/harness"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "harness@harness-marketplace": true
   }
 }

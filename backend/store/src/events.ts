@@ -12,6 +12,8 @@ export type NewEvent = {
   title: string; category: string; startDate: string | null; endDate: string | null; place: string | null;
   confidence: number; evidence: string[]; warnings: string[]; photos: { photoId: string; confidence: number; reason: string }[];
 };
+/** 새 규칙에 따라 확정한 사건 사이에서 옮길 사진 */
+export type RuleMove = { photoId: string; from: string; to: string; confidence: number; reason: string };
 type EventRow = Omit<EventInfo, 'evidence' | 'warnings' | 'edited' | 'cover'> & { evidence: string; warnings: string; edited: number };
 
 const COVER = 4;
@@ -158,6 +160,25 @@ export class Events {
       for (const id of new Set([...sources, ...(eventId ? [eventId] : [])])) {
         if (db.prepare('SELECT 1 FROM event_photos WHERE event_id=? LIMIT 1').get(id)) this.#touch(id);
         else db.prepare('DELETE FROM events WHERE event_id=?').run(id);
+      }
+    });
+  }
+  /**
+   * 바뀐 분류 규칙을 확정한 사건에 반영한다. 사용자의 수정이 아니므로 수정 표시를 남기지 않는다.
+   * 목록을 만든 뒤 사용자가 고치거나 보류했을 수 있어 옮기기 직전에 다시 보고, 하나라도 다르면 전부 그만둔다.
+   */
+  adopt(moves: RuleMove[]): void {
+    const { db } = this.store, changed = new Set(moves.flatMap((m) => [m.from, m.to]));
+    this.store.transaction(() => {
+      const open = db.prepare("SELECT 1 FROM events WHERE event_id=? AND status='confirmed' AND edited=0"), inside = db.prepare('SELECT 1 FROM event_photos WHERE photo_id=? AND event_id=?');
+      if (![...changed].every((id) => open.get(id)) || !moves.every((m) => inside.get(m.photoId, m.from))) throw new Error('그사이 사건이 바뀌어 옮기지 않았습니다. 다시 미리 보세요.');
+      for (const [to, list] of Map.groupBy(moves, (m) => m.to)) this.#assign(to, list);
+      for (const id of changed) {
+        const { n, evidence } = db.prepare('SELECT (SELECT COUNT(*) FROM event_photos WHERE event_id=e.event_id) n, evidence FROM events e WHERE event_id=?').get(id) as { n: number; evidence: string };
+        if (n === 0) throw new Error('확정한 사건이 비게 되어 옮기지 않았습니다.');
+        const note = `분류 규칙(${ANALYSIS.version})에 맞춰 사진 구성을 바꿈`, notes = JSON.parse(evidence) as string[];
+        if (!notes.includes(note)) this.#update(id, 'evidence=?', JSON.stringify([...notes, note]));
+        this.#dates(id);
       }
     });
   }
