@@ -97,6 +97,14 @@ export class SyncPlans {
     requireApproval(typed);
     this.#move(id, ['proposed'], 'approved', 'approved_at');
   }
+  /** 확인 창 생략으로 승인한다. 더하기만 하는 계획만 된다. */
+  approveUnseen(id: number): void {
+    if (this.get(id).removeCount > 0) throw new Error('폴더에서 빼는 계획은 확인 없이 승인할 수 없습니다.');
+    this.store.transaction(() => { this.#move(id, ['proposed'], 'approved', 'approved_at'); this.store.db.prepare('UPDATE sync_plans SET unseen=1 WHERE plan_id=?').run(id); });
+  }
+  isUnseen(id: number): boolean { return (this.store.db.prepare('SELECT unseen FROM sync_plans WHERE plan_id=?').get(id) as { unseen: number } | undefined)?.unseen === 1; }
+  /** 생략으로 승인됐던 계획을 사람이 보고 승인했다. */
+  approveSeen(id: number, typed: string): void { requireApproval(typed); this.store.db.prepare('UPDATE sync_plans SET unseen=0 WHERE plan_id=?').run(id); }
   cancel(id: number): void { this.#move(id, OPEN_PLAN_STATUSES, 'cancelled', 'finished_at'); }
   finish(id: number): void { this.#move(id, ['approved'], 'done', 'finished_at'); }
 

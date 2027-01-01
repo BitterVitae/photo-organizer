@@ -8,7 +8,7 @@ const none = z.strictObject({});
 const plan = z.strictObject({ planId: z.int().positive() });
 
 export const PARSERS: { [N in CommandName]: z.ZodType<Commands[N]['args']> } = {
-  getOverview: none, listAlbums: none, listPlans: none, getJob: none, collect: none, analyze: none, exportAlbums: none, syncNew: none, getClassification: none,
+  getOverview: none, listAlbums: none, listPlans: none, getJob: none, collect: none, analyze: none, exportAlbums: none, syncNew: none, getQuickSync: none, getClassification: none,
   listPhotos: z.strictObject({ album: z.string().min(1).optional(), eventId: eventId.optional(),
     theme: z.enum(Object.keys(THEMES) as [Theme, ...Theme[]]).optional(), unassigned: z.literal(true).optional(), offset: z.int().nonnegative() }),
   listEvents: z.strictObject({ category: z.string().min(1).optional() }),
@@ -17,6 +17,7 @@ export const PARSERS: { [N in CommandName]: z.ZodType<Commands[N]['args']> } = {
   mergeEvents: z.strictObject({ eventIds: z.array(eventId).min(2).max(LIMITS.selection) }),
   splitEvent: z.strictObject({ eventId, photoIds }),
   movePhotos: z.strictObject({ photoIds, eventId: eventId.nullable() }),
+  setQuickSync: z.strictObject({ on: z.boolean() }),
   addCategory: z.strictObject({ name: z.string().trim().min(1).max(LIMITS.categoryName) }),
   createPlan: z.strictObject({ limit: z.int().positive().optional() }),
   requestApproval: plan, resumePlan: plan, cancelPlan: plan,

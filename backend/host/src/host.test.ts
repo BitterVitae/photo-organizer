@@ -16,10 +16,10 @@ import { Host } from './host.ts';
 import { resolvePaths } from './paths.ts';
 
 const assets: FakeAsset[] = [{ n: 1, utc: '2024-02-18T03:00:00Z', albums: ['2024/2024 등산'] }, { n: 2, utc: '2024-02-19T03:00:00Z', hidden: true }];
-function setup(t: TestContext, confirm: Confirm, albums: AlbumWriter = { add: async () => { throw new Error('unused'); } }, photos = assets) {
+function setup(t: TestContext, confirm: Confirm, albums: AlbumWriter = { add: async () => { throw new Error('unused'); } }, photos = assets, quickSync = false) {
   const lib = new FakeLibrary(photos, { thumbnails: true }), data = mkdtempSync(join(tmpdir(), 'host-'));
   const paths = resolvePaths({ [ENV.library]: lib.root, [ENV.dataDir]: data });
-  const open = () => new Host({ paths, confirm, albums, albumSettleMs: 1, exporter: { export: async () => { throw new Error('unused'); } } });
+  const open = () => new Host({ paths, confirm, albums, quickSync, albumSettleMs: 1, exporter: { export: async () => { throw new Error('unused'); } } });
   const host = open();
   t.after(async () => { await host.close(); lib.dispose(); rmSync(data, { recursive: true, force: true }); });
   const ok = async (name: string, args: unknown = {}) => { const r = await host.handle(name, args); assert.ok(r.ok, r.ok ? '' : r.message); return r.value; };
@@ -260,4 +260,71 @@ test('사용자가 만든 같은 이름의 앨범에는 넣지 않고, 매번 �
   for (let i = 0; i < 2; i++) { await ok('syncNew'); await host.idle(); assert.match(host.job.last?.message ?? '', /만들지 않은 같은 이름/); }
   assert.equal(calls.length, 0);
   assert.ok(shown.every((r) => /동기화 계획/.test(r.question)));
+});
+test('확인 창 생략은 Mac 앱에서 승인해야 켜지고, 켜면 더하기만 하는 동기화는 묻지 않는다', async (t) => {
+  const state: { lib?: FakeLibrary; saves: boolean } = { saves: true }, calls: AlbumRequest[] = [], shown: ApprovalRequest[] = [];
+  let answer = '취소';
+  const { host, ok, paths, lib } = setup(t, async (r) => { shown.push(r); return answer; }, fakePhotosApp(state, calls), located, true);
+  state.lib = lib;
+  await ok('setQuickSync', { on: true }); await host.idle();
+  assert.deepEqual(await ok('getQuickSync'), { available: true, on: false });
+  answer = SYNC.approvalWord;
+  await ok('setQuickSync', { on: true }); await host.idle();
+  assert.deepEqual(await ok('getQuickSync'), { available: true, on: true });
+  answer = '취소'; shown.length = 0;
+  await ok('syncNew'); await host.idle();
+  assert.equal(host.job.last?.ok, true, host.job.last?.message);
+  assert.deepEqual([shown.length, calls.length], [0, 1]);
+  assert.match(host.job.last?.message ?? '', /확인 창 없이 사건 1개/);
+  assert.ok(existsSync(join(paths.albumsDir, '2024/일상/02월')));
+  // 앨범에서 빠진 사진이 생기면 폴더에서 빼는 계획이 되므로 묻는다.
+  lib.setAlbums({ 1: ['2024/일상/02월'] });
+  const db = new DatabaseSync(join(lib.root, LIBRARY.mainDb));
+  db.prepare('UPDATE ZGENERICALBUM SET ZUUID=? WHERE ZUUID=?').run(Buffer.from('2024/일상/02월').toString('hex'), 'album:2024/일상/02월'); db.close();
+  await ok('syncNew'); await host.idle();
+  assert.equal(host.job.last?.ok, false); assert.equal(shown.length, 1); assert.match(shown[0]!.question, /동기화 계획/);
+  await ok('setQuickSync', { on: false });
+  assert.deepEqual(await ok('getQuickSync'), { available: true, on: false }); assert.match(host.job.last?.message ?? '', /껐습니다/);
+});
+test('웹과 CLI 는 켤 수도 생략할 수도 없다', async (t) => {
+  const shown: ApprovalRequest[] = [];
+  const { host, ok, paths } = setup(t, async (r) => { shown.push(r); return SYNC.approvalWord; }, fakePhotosApp({ saves: true }, []));
+  assert.equal((await host.handle('setQuickSync', { on: true })).ok, false);
+  const db = new DatabaseSync(paths.databaseFile); db.prepare("INSERT INTO settings VALUES ('quickSync','on')").run(); db.close();
+  assert.deepEqual(await ok('getQuickSync'), { available: false, on: true });
+  await ok('syncNew'); await host.idle();
+  assert.equal(shown.length, 1, '웹은 켜져 있어도 묻는다');
+});
+test('생략을 켠 Mac 앱도 꺼지기 전에 남은 계획은 다시 묻는다', async (t) => {
+  const shown: ApprovalRequest[] = [];
+  const { host, ok } = setup(t, async (r) => { shown.push(r); return SYNC.approvalWord; }, undefined, assets, true);
+  await ok('setQuickSync', { on: true }); await host.idle();
+  await ok('collect'); await host.idle(); await ok('createPlan'); shown.length = 0;
+  await ok('syncNew'); await host.idle();
+  assert.equal(shown.length, 1);
+});
+test('생략으로 승인한 계획이 중단되면 웹과 CLI 는 다시 묻고, 도중에 끄면 그 뒤는 묻는다', async (t) => {
+  const state: { lib?: FakeLibrary; saves: boolean } = { saves: true }, shown: ApprovalRequest[] = [], photosApp = fakePhotosApp(state, []);
+  let during = () => {}, answer: string = SYNC.approvalWord;
+  const remote: FakeAsset = { ...located[0]!, local: false };
+  const { host, ok, paths, lib } = setup(t, async (r) => { shown.push(r); return answer; }, { add: async (r) => { during(); return photosApp.add(r); } }, [remote], true);
+  state.lib = lib;
+  await ok('setQuickSync', { on: true }); await host.idle(); shown.length = 0;
+  await ok('syncNew'); await host.idle(); // 가짜 내보내기가 실패해 승인된 계획이 남는다.
+  assert.deepEqual([host.job.last?.ok, shown.length], [false, 0]);
+  const plan = (await ok('listPlans') as PlanSummary[])[0]!;
+  assert.equal(plan.status, 'approved');
+  const web = new Host({ paths, confirm: async (r) => { shown.push(r); return answer; }, albums: photosApp, exporter: { export: async () => { throw new Error('unused'); } } });
+  t.after(() => web.close());
+  answer = '취소';
+  await web.handle('resumePlan', { planId: plan.planId }); await web.idle();
+  assert.equal(shown.length, 1); assert.match(web.job.last?.message ?? '', /승인하지 않았습니다/);
+  await ok('cancelPlan', { planId: plan.planId });
+  // 앨범에 넣는 도중에 끈다.
+  const db = new DatabaseSync(paths.databaseFile); db.exec('DELETE FROM app_album_items'); db.close();
+  let turnedOff = false;
+  during = () => { void host.handle('setQuickSync', { on: false }).then((r) => { turnedOff = r.ok; }); };
+  shown.length = 0;
+  await ok('syncNew'); await host.idle();
+  assert.equal(turnedOff, true); assert.equal(shown.length, 1); assert.match(shown[0]!.question, /동기화 계획/);
 });

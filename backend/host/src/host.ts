@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { ALBUMS_ONLY_ADDED, describeAlbums, describeBlocked, describeChanged, describeConfirming, describeLater, describeOpenPlans, describePlan, describeStaleAlbums, describeUnsure, describeUnverified, isCommandName, isOpenPlan, isSureEvent, NOTHING_TO_SYNC, PHOTOS_UNCHANGED, PARSERS, PHOTO_ID, type CommandName, type Commands, type EventInfo, type JobState, type PlanSummary, type Reply } from '@photo-organizer/api';
+import { ALBUMS_ONLY_ADDED, describeAlbums, describeBlocked, describeChanged, describeConfirmed, describeConfirming, describeLater, describeOpenPlans, describePlan, describeStaleAlbums, describeUnsure, describeUnverified, isCommandName, isOpenPlan, isSureEvent, NOTHING_TO_SYNC, PHOTOS_UNCHANGED, PARSERS, QUICK_SYNC_LABEL, QUICK_SYNC_NOTES, QUICK_SYNC_OFF, QUICK_SYNC_ON, PHOTO_ID, type CommandName, type Commands, type EventInfo, type JobState, type PlanSummary, type Reply } from '@photo-organizer/api';
 import { classify, extractMetadata, forgetLostFiles, runPlan, type AlbumWriter, type OriginalExporter } from '@photo-organizer/engine';
 import { LIMITS, SYNC } from '@photo-organizer/foundation';
 import { albumItemKey, cleanSnapshots, PhotosLibrarySource, readThumbnail, resolveCaptureDate } from '@photo-organizer/library';
@@ -8,7 +8,7 @@ import type { Confirm } from './confirm.ts';
 import { withLock } from './lock.ts';
 import type { AppPaths } from './paths.ts';
 
-export type HostOptions = { paths: AppPaths; confirm: Confirm; exporter: OriginalExporter; albums: AlbumWriter; /** 시험에서만 줄인다. */ albumSettleMs?: number };
+export type HostOptions = { paths: AppPaths; confirm: Confirm; exporter: OriginalExporter; albums: AlbumWriter; /** 사람이 누르는 Mac 앱 창에서만 켠다. 웹과 CLI 는 다른 프로그램도 부를 수 있어 늘 확인 창을 거친다. */ quickSync?: boolean; /** 시험에서만 줄인다. */ albumSettleMs?: number };
 type Handlers = { [N in CommandName]: (args: Commands[N]['args']) => Commands[N]['result'] | Promise<Commands[N]['result']> };
 type Report = (p: { done: number; failed: number; total: number }) => void;
 type AlbumOutcome = { ok: boolean; message: string; /** 넣은 사진(albumItemKey) */ added: string[] };
@@ -20,13 +20,15 @@ export class Host {
   readonly #exporter: OriginalExporter;
   readonly #albums: AlbumWriter;
   readonly #albumSettleMs: number;
+  readonly #quickSync: boolean;
   readonly #store: Store;
   readonly #plans: SyncPlans;
   readonly #events: Events;
   #job: JobState = { kind: 'idle', done: 0, total: 0, failed: 0, last: null };
   #running: Promise<void> = Promise.resolve();
 
-  constructor({ paths, confirm, exporter, albums, albumSettleMs = SYNC.albumSettleMs }: HostOptions) {
+  constructor({ paths, confirm, exporter, albums, quickSync = false, albumSettleMs = SYNC.albumSettleMs }: HostOptions) {
+    this.#quickSync = quickSync;
     this.#paths = paths; this.#confirm = confirm; this.#exporter = exporter; this.#albums = albums; this.#albumSettleMs = albumSettleMs;
     cleanSnapshots();
     this.#store = new Store(paths.databaseFile);
@@ -59,6 +61,21 @@ export class Host {
         return r.message;
       });
     },
+    getQuickSync: () => ({ available: this.#quickSync, on: this.#store.setting('quickSync') }),
+    setQuickSync: ({ on }) => {
+      // 끄는 것은 작업 중에도 되고, 남은 단계부터 다시 묻는다.
+      if (!on) {
+        this.#store.setSetting('quickSync', false);
+        if (this.#job.kind === 'idle') this.#job = { ...this.#job, last: { ok: true, message: QUICK_SYNC_OFF } };
+        return null;
+      }
+      if (!this.#quickSync) throw new Error('확인 창 생략은 Mac 앱에서만 켤 수 있습니다.');
+      return this.#start('confirm', async () => {
+        requireApproval(await this.#confirm({ question: `'${QUICK_SYNC_LABEL}' 을(를) 켤까요?`, details: [...QUICK_SYNC_NOTES, '', ALBUMS_ONLY_ADDED] }));
+        this.#store.setSetting('quickSync', true);
+        return QUICK_SYNC_ON;
+      });
+    },
     syncNew: () => this.#start('collect', (report) => this.#syncNew(report)),
     addCategory: ({ name }) => this.#events.addCategory(name),
     createPlan: ({ limit }) => this.#plans.propose(this.#paths.originalsDir, limit),
@@ -69,7 +86,10 @@ export class Host {
     },
     resumePlan: ({ planId }) => {
       if (this.#plans.get(planId).status !== 'approved') throw new Error(`계획 ${planId} 은(는) 승인되지 않아 실행할 수 없습니다.`);
-      return this.#start('sync', (report) => this.#sync(planId, report));
+      return this.#start('sync', async (report) => {
+        if (this.#plans.isUnseen(planId) && !this.#quick()) this.#plans.approveSeen(planId, await this.#askPlan(this.#plans.get(planId)));
+        return this.#sync(planId, report);
+      });
     },
     // 다른 프로그램이 실행 중인 계획을 취소하면 파일은 계속 바뀌므로 잠금을 잡고 바꾼다.
     cancelPlan: async ({ planId }) => {
@@ -118,11 +138,16 @@ export class Host {
       ...(stale ? [describeStaleAlbums(stale)] : []), '', ALBUMS_ONLY_ADDED] }));
   }
   async #approvePlan(plan: PlanSummary): Promise<void> {
-    this.#phase('confirm');
-    this.#plans.approve(plan.planId, await this.#confirm({ question: `동기화 계획 ${plan.planId} 을(를) 실행할까요?`, details: [...describePlan(plan), '', PHOTOS_UNCHANGED] }));
+    this.#plans.approve(plan.planId, await this.#askPlan(plan));
   }
+  #askPlan(plan: PlanSummary): Promise<string> {
+    this.#phase('confirm');
+    return this.#confirm({ question: `동기화 계획 ${plan.planId} 을(를) 실행할까요?`, details: [...describePlan(plan), '', PHOTOS_UNCHANGED] });
+  }
+  /** 도중에 꺼도 바로 따르도록 생략하기 직전마다 다시 읽는다. */
+  #quick(): boolean { return this.#quickSync && this.#store.setting('quickSync'); }
 
-  /** 읽기 → 묶기 → 앨범(승인) → 폴더(승인). 어느 승인이든 거절하면 거기서 멈춘다. 폴더 계획은 앨범을 만든 뒤라야 정해져서 승인을 따로 받는다. */
+  /** 읽기 → 묶기 → 앨범(승인) → 폴더(승인). 확인 창 생략을 켰으면 더하기만 하는 승인은 묻지 않는다. 어느 승인이든 거절하면 거기서 멈춘다. 폴더 계획은 앨범을 만든 뒤라야 정해져서 승인을 따로 받는다. */
   async #syncNew(report: Report): Promise<string> {
     const notes: string[] = [];
     let ok = true;
@@ -130,14 +155,15 @@ export class Host {
     this.#phase('analyze');
     this.#analyze();
     const candidates = this.#events.list().filter((e) => e.status === 'candidate' && e.count > 0), sure = candidates.filter(isSureEvent);
-    const shown = sure.slice(0, LIMITS.approvalTitles), { wanted, stale } = this.#events.previewAlbums(shown.map((e) => e.eventId));
+    // 창에 이름을 보여 줄 수 있는 만큼만 확정한다. 창을 생략하면 나눌 이유가 없다.
+    const quick = this.#quick(), shown = quick ? sure : sure.slice(0, LIMITS.approvalTitles), { wanted, stale } = this.#events.previewAlbums(shown.map((e) => e.eventId));
     // 어차피 넣지 못할 앨범은 누를 때마다 승인을 묻지 않는다.
     const blocked = this.#events.blockedAlbums(wanted);
     for (const path of blocked) wanted.delete(path);
     if (shown.length || wanted.size) {
-      await this.#approveAlbums('새 사진을 사진 앱 앨범에 넣을까요?', wanted, shown, stale);
-      const changed = describeChanged(shown.length - this.#events.confirmShown(shown));
-      if (changed) notes.push(changed);
+      if (!quick) await this.#approveAlbums('새 사진을 사진 앱 앨범에 넣을까요?', wanted, shown, stale);
+      const confirmed = this.#events.confirmShown(shown);
+      notes.push(...[quick && describeConfirmed(confirmed), describeChanged(shown.length - confirmed), quick && stale && describeStaleAlbums(stale)].filter((n) => typeof n === 'string'));
       if (wanted.size) {
         const r = await this.#exportAlbums(wanted, report);
         ok = r.ok; notes.push(r.message);
@@ -147,7 +173,8 @@ export class Host {
     // 승인 창이 뜬 채 프로그램이 꺼지면 계획이 남는다. 그 사진은 새 계획에 들어가지 않으므로 남은 계획부터 다시 묻는다.
     const waiting = this.#plans.list().filter((p) => p.status === 'proposed'), made = this.#plans.propose(this.#paths.originalsDir);
     for (const plan of made ? [...waiting, made] : waiting) {
-      try { await this.#approvePlan(plan); } catch (e) {
+      // 전부터 남은 계획과 폴더에서 빼는 계획은 생략을 켰어도 묻는다.
+      try { if (this.#quick() && plan.planId === made?.planId && plan.removeCount === 0) this.#plans.approveUnseen(plan.planId); else await this.#approvePlan(plan); } catch (e) {
         // 방금 만든 계획만 취소한다. 전부터 있던 것은 사용자가 만든 것일 수 있다.
         if (made) this.#plans.cancel(made.planId);
         throw new Error([...notes, `폴더 동기화: ${(e as Error).message}`].join(' '));

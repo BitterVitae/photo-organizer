@@ -17,6 +17,8 @@ export type PhotoItem = {
   isVideo: boolean; isScreenshot: boolean; cloudOnly: boolean; saved: boolean;
 };
 export type PhotoPage = { total: number; items: PhotoItem[] };
+/** 확인 창 생략. available 은 Mac 앱에서만 참이고, 웹과 터미널은 on 이어도 늘 확인받는다. */
+export type QuickSync = { available: boolean; on: boolean };
 export type JobState = {
   kind: 'idle' | 'collect' | 'analyze' | 'albums' | 'confirm' | 'sync';
   done: number; total: number; failed: number;

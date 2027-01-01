@@ -20,7 +20,7 @@ else void app.whenReady().then(start).catch((e: Error) => {
 });
 
 function start(): void {
-  const host = new Host({ paths, confirm: confirmWithMacDialog, exporter: new PhotosAppExporter(paths.library), albums: new PhotosAppAlbums(paths.library) });
+  const host = new Host({ paths, confirm: confirmWithMacDialog, quickSync: true, exporter: new PhotosAppExporter(paths.library), albums: new PhotosAppAlbums(paths.library) });
   const trusted = (e: IpcMainInvokeEvent) => e.senderFrame !== null && e.senderFrame.parent === null && e.senderFrame.url.split(/[?#]/)[0] === pathToFileURL(page).href;
   ipcMain.handle(IPC.call, (e, name: unknown, args: unknown) => trusted(e) ? host.handle(name, args) : { ok: false, message: '허용되지 않은 화면입니다.' });
   ipcMain.handle(IPC.thumbnail, (e, id: unknown) => trusted(e) ? host.thumbnail(id) : null);

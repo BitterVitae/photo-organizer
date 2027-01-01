@@ -11,6 +11,7 @@ export const describeDates = (e: EventInfo): string => [e.startDate, e.endDate !
 export const describeAlbums = (c: AlbumCount): string => `앨범 ${formatCount(c.albums)}개에 사진 ${formatCount(c.photos)}장 넣기`;
 export const describeConfirming = (events: EventInfo[]): string =>
   `자동 분류 후보 ${formatCount(events.length)}개 확정: ${events.map((e) => `${e.title}(${describeDates(e)})`).join(', ')}`;
+export const describeConfirmed = (count: number): string | null => count === 0 ? null : `확인 창 없이 사건 ${formatCount(count)}개를 확정했습니다.`;
 export const describeLater = (count: number): string | null => count === 0 ? null
   : `자동 분류 후보 ${formatCount(count)}개가 더 있습니다. 다시 동기화하면 이어서 묻습니다.`;
 export const describeChanged = (count: number): string | null => count === 0 ? null : `승인하는 동안 바뀐 사건 ${formatCount(count)}개는 확정하지 않았습니다.`;

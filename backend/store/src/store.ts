@@ -94,6 +94,10 @@ const MIGRATIONS = [`
   -- 보관함에서 본 적이 있는지. 사진 앱이 아직 저장하지 않은 새 앨범을 사용자가 지운 것으로 보지 않게 한다.
   ALTER TABLE app_albums ADD COLUMN seen INTEGER NOT NULL DEFAULT 0;
   UPDATE app_albums SET seen=1;
+`, `
+  CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+  -- 사람이 내용을 보지 않고 확인 창 생략으로 승인된 계획. 이어서 실행할 때 생략할 수 없는 곳이면 다시 묻는다.
+  ALTER TABLE sync_plans ADD COLUMN unseen INTEGER NOT NULL DEFAULT 0;
 `];
 
 /** 복사 검증을 할 수 있어 계획에 넣을 수 있는 사진. 계획과 현황이 같은 기준을 쓴다. */
@@ -103,6 +107,7 @@ const PENDING = "metadata_status='pending' AND missing_since IS NULL";
 export type PendingPhoto = { id: string; path: string; libraryMs: number | null; tzSeconds: number | null };
 export type ScanResult = { seen: number; added: number; changed: number; missing: number };
 
+export type SettingName = 'quickSync';
 export class Store {
   readonly db: DatabaseSync;
   constructor(file: string) {
@@ -119,6 +124,9 @@ export class Store {
   }
   close(): void { this.db.close(); }
 
+  /** 켜고 끄는 설정. 정하지 않은 것은 꺼짐이다. */
+  setting(name: SettingName): boolean { return (this.db.prepare('SELECT value FROM settings WHERE name=?').get(name) as { value: string } | undefined)?.value === 'on'; }
+  setSetting(name: SettingName, on: boolean): void { this.db.prepare('INSERT OR REPLACE INTO settings (name, value) VALUES (?,?)').run(name, on ? 'on' : 'off'); }
   transaction<T>(work: () => T): T {
     this.db.exec('BEGIN IMMEDIATE');
     try { const r = work(); this.db.exec('COMMIT'); return r; }

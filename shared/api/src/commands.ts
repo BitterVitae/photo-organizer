@@ -1,5 +1,5 @@
 import type { Theme } from '@photo-organizer/foundation';
-import type { AlbumInfo, Classification, EventInfo, EventStatus, JobState, Overview, PhotoPage, PlanSummary, Reply } from './types.ts';
+import type { AlbumInfo, Classification, EventInfo, EventStatus, JobState, Overview, PhotoPage, PlanSummary, QuickSync, Reply } from './types.ts';
 
 type PlanRef = { planId: number };
 /** 하나만 고른다. 아무것도 없으면 전체 */
@@ -26,8 +26,11 @@ export type Commands = {
   movePhotos: { args: { photoIds: string[]; eventId: string | null }; result: null };
   /** 확정한 사건을 사진 앱 앨범으로 더한다. Mac 확인 창에서 승인해야 실행된다. */
   exportAlbums: { args: Record<string, never>; result: null };
-  /** 새 사진을 읽고 분류해 사진 앱 앨범과 관리 폴더까지 맞춘다. 앨범과 폴더는 각각 Mac 확인 창에서 승인해야 실행된다. */
+  /** 새 사진을 읽고 분류해 사진 앱 앨범과 관리 폴더까지 맞춘다. 앨범과 폴더는 각각 Mac 확인 창에서 승인해야 실행된다(quickSync 를 켠 Mac 앱은 더하기만 할 때 생략). */
   syncNew: { args: Record<string, never>; result: null };
+  getQuickSync: { args: Record<string, never>; result: QuickSync };
+  /** 켤 때는 Mac 확인 창에서 승인해야 한다. 끄는 것은 작업 중에도 바로 된다. */
+  setQuickSync: { args: { on: boolean }; result: null };
   addCategory: { args: { name: string }; result: { code: string } };
   /** 계획만 만든다. 받을 것이 없으면 null */
   createPlan: { args: { limit?: number | undefined }; result: PlanSummary | null };
@@ -40,7 +43,7 @@ export type CommandName = keyof Commands;
 
 const NAMES: Record<CommandName, true> = {
   getOverview: true, listAlbums: true, listPhotos: true, listPlans: true, getJob: true,
-  analyze: true, getClassification: true, listEvents: true, setEventStatus: true, editEvent: true, mergeEvents: true, splitEvent: true, movePhotos: true, addCategory: true, exportAlbums: true, syncNew: true,
+  analyze: true, getClassification: true, listEvents: true, setEventStatus: true, editEvent: true, mergeEvents: true, splitEvent: true, movePhotos: true, addCategory: true, exportAlbums: true, syncNew: true, getQuickSync: true, setQuickSync: true,
   collect: true, createPlan: true, requestApproval: true, resumePlan: true, cancelPlan: true,
 };
 export const isCommandName = (name: unknown): name is CommandName => typeof name === 'string' && Object.hasOwn(NAMES, name);

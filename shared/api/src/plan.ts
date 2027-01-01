@@ -8,6 +8,14 @@ export const isOpenPlan = (p: PlanSummary): boolean => OPEN_PLAN_STATUSES.includ
 
 export const PHOTOS_UNCHANGED = 'iCloud 와 사진 앱의 사진은 바뀌지 않습니다.';
 export const SYNC_NEW_LABEL = '새 사진 동기화';
+export const QUICK_SYNC_LABEL = '새 사진 동기화 때 확인 창 생략';
+export const QUICK_SYNC_NOTES = [
+  '버튼을 누르면 확실한 자동 분류 후보를 모두 확정하고, 묻지 않고 앨범과 관리 폴더에 넣습니다.',
+  '잘못 분류된 사진도 앨범에 들어갈 수 있고, 뺄 때는 사진 앱에서 직접 빼야 합니다.',
+  'Mac 에 없는 원본은 용량을 묻지 않고 iCloud 에서 받습니다.',
+  '관리 폴더에서 빼는 작업이나 전부터 남은 계획이 있으면 그때는 확인합니다.',
+];
+export const QUICK_SYNC_ON = '확인 창 생략을 켰습니다.', QUICK_SYNC_OFF = '확인 창 생략을 껐습니다. 다음 승인부터 다시 묻습니다.';
 export const NOTHING_TO_SYNC = '새로 맞출 것이 없습니다.';
 
 export const formatCount = (value: number): string => value.toLocaleString('ko-KR');
