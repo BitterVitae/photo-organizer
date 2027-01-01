@@ -1,15 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <!-- Photo Organizer 앱 아이콘: 겹쳐 둔 사진 두 장. 바탕은 Atelier 와 같은 파랑, macOS 격자(824 안쪽, 모서리 185). 화면 안 표시는 BrandMark.svelte. -->
+  <!-- Photo Organizer 앱 아이콘: 카메라 렌즈이자 글자 P. 선 굵기·색·노란 점 하나는 Atelier 아이콘과 맞춘다. macOS 격자(824 안쪽, 모서리 185). 화면 안 표시는 BrandMark.svelte. -->
   <defs>
     <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b8dfa"/><stop offset="1" stop-color="#2a50d8"/></linearGradient>
-    <clipPath id="photo"><rect x="306" y="410" width="412" height="288" rx="26"/></clipPath>
   </defs>
   <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#ground)"/>
-  <rect x="312" y="270" width="470" height="400" rx="60" fill="#ffffff" fill-opacity="0.42" transform="rotate(9 547 470)"/>
-  <rect x="260" y="364" width="504" height="380" rx="64" fill="#ffffff"/>
-  <g clip-path="url(#photo)">
-    <rect x="306" y="410" width="412" height="288" fill="#dfe8ff"/>
-    <circle cx="398" cy="490" r="38" fill="#ffb84d"/>
-    <path d="M290 720 L432 560 L520 660 L606 514 L740 720 Z" fill="#2f5be0"/>
+  <g fill="none" stroke="#ffffff" stroke-width="88" stroke-linecap="round">
+    <circle cx="512" cy="472" r="160"/>
+    <path d="M352 472 V704"/>
   </g>
+  <circle cx="512" cy="472" r="54" fill="#ffd58f"/>
 </svg>
