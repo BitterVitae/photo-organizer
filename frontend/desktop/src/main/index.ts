@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PhotosAppAlbums, PhotosAppExporter } from '@photo-organizer/engine';
-import { APP_NAME, BACKGROUND_ARG, ENV, IPC, UI, languageOf, setLanguage, t } from '@photo-organizer/foundation';
+import { APP_NAME, BACKGROUND_ARG, ENV, IPC, LOGIN_ITEM_ARGS, UI, languageOf, setLanguage, t } from '@photo-organizer/foundation';
 import { confirmWithMacDialog, Host, resolvePaths } from '@photo-organizer/host';
 import { app, BrowserWindow, dialog, ipcMain, Notification, powerMonitor, type IpcMainInvokeEvent } from 'electron';
 
@@ -16,7 +16,12 @@ app.setName(APP_NAME);
 // 시험용 데이터 폴더로 띄우면 Electron 저장소도 따로 둔다.
 if (process.env[ENV.dataDir]) app.setPath('userData', join(paths.dataDir, '.electron'));
 
-if (!app.requestSingleInstanceLock()) app.quit();
+// 로그인 항목 등록은 앱 자신만 할 수 있다(시스템 설정의 로그인 항목에 앱 이름과 아이콘으로 보인다). 등록만 하고 끝낸다.
+const loginItem = process.argv.includes(LOGIN_ITEM_ARGS.on) ? true : process.argv.includes(LOGIN_ITEM_ARGS.off) ? false : undefined;
+if (loginItem !== undefined) {
+  app.dock?.hide();
+  void app.whenReady().then(() => { app.setLoginItemSettings({ openAtLogin: loginItem }); app.exit(0); });
+} else if (!app.requestSingleInstanceLock()) app.quit();
 else void app.whenReady().then(start).catch((e: Error) => {
   dialog.showErrorBox(t`${APP_NAME} 를 시작할 수 없습니다`, e.message);
   app.exit(1);
@@ -43,7 +48,8 @@ function start(): void {
   // 개발 실행은 Electron 기본 아이콘이라 바꿔 준다. 설치한 앱에는 이 파일이 없고 번들 아이콘을 쓴다.
   const icon = join(here, '../../build/icon.png');
   if (existsSync(icon)) app.dock?.setIcon(icon);
-  if (!process.argv.includes(BACKGROUND_ARG)) open();
+  // 로그인 항목으로 뜬 것은 인자를 받지 못한다. 로그인할 때 떴는지로 창 없이 시작할지 정한다.
+  if (!process.argv.includes(BACKGROUND_ARG) && !app.getLoginItemSettings().wasOpenedAtLogin) open();
   const show = () => { const w = BrowserWindow.getAllWindows()[0]; if (w) { w.restore(); w.focus(); } else open(); };
   app.on('second-instance', show);
   host.watchSchedules((body) => {

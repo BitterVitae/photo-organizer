@@ -5,6 +5,8 @@ export const APP_NAME = 'Photo Organizer';
 export const APP_ID = 'com.bittervitae.photo-organizer';
 /** 로그인할 때 창 없이 시작하라는 실행 인자 */
 export const BACKGROUND_ARG = '--background';
+/** 설치한 앱을 이 인자로 띄우면 macOS 로그인 항목에 올리거나 내리기만 하고 끝난다(설치 스크립트가 쓴다). */
+export const LOGIN_ITEM_ARGS = { on: '--login-item-on', off: '--login-item-off' } as const;
 
 export const PATHS = {
   dataDir: 'Pictures/PhotoOrganizer',

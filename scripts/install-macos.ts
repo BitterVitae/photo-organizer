@@ -1,6 +1,6 @@
 // Photo Organizer.app 을 만들어 /Applications 에 설치한다.
 //   pnpm install:mac                설치(시작프로그램 등록은 지금 상태 그대로)
-//   pnpm install:mac --login-item   로그인할 때 창 없이 시작하게 등록
+//   pnpm install:mac --login-item   로그인할 때 창 없이 시작하게 등록(시스템 설정의 로그인 항목에 앱 이름과 아이콘으로 보인다)
 //   pnpm install:mac --dock         Dock 에 늘 보이게 고정
 //   pnpm install:mac --uninstall    앱과 등록을 지운다. 사진·DB(~/Pictures/PhotoOrganizer)는 그대로 둔다
 import { setLanguage, systemLanguage, t } from '../shared/foundation/src/i18n.ts';
@@ -10,7 +10,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { packager } from '@electron/packager';
-import { APP_ID, APP_NAME, BACKGROUND_ARG } from '../shared/foundation/src/defaults.ts';
+import { APP_ID, APP_NAME, LOGIN_ITEM_ARGS } from '../shared/foundation/src/defaults.ts';
 
 setLanguage(systemLanguage());
 
@@ -28,9 +28,13 @@ if (process.platform !== 'darwin') throw new Error(t`macOS 에서만 설치할 �
 if (quiet('pgrep', ['-f', `${target}/Contents/MacOS/`])) throw new Error(t`${APP_NAME} 가 실행 중입니다. ⌘Q 로 끝낸 뒤 다시 실행하세요.`);
 if (existsSync(target) && quiet('defaults', ['read', `${target}/Contents/Info`, 'CFBundleIdentifier']) !== APP_ID) throw new Error(t`${target} 은(는) 이 프로그램이 설치한 앱이 아니어서 건드리지 않습니다.`);
 
-const registered = existsSync(agent);
-if (registered) quiet('launchctl', ['bootout', `${domain}/${APP_ID}`]);
+// 예전 설치는 LaunchAgent 파일로 등록했다. 남아 있으면 내리고, 로그인 항목 등록으로 바꾼다.
+const legacy = existsSync(agent);
+if (legacy) quiet('launchctl', ['bootout', `${domain}/${APP_ID}`]);
+const registered = legacy || quiet('osascript', ['-e', 'tell application "System Events" to get the name of every login item']).split(', ').includes(APP_NAME);
+const binary = `${target}/Contents/MacOS/${APP_NAME}`;
 if (args.includes('--uninstall')) {
+  if (existsSync(binary)) quiet(binary, [LOGIN_ITEM_ARGS.off]);
   rmSync(agent, { force: true }); rmSync(target, { recursive: true, force: true });
   console.log(t`앱과 시작프로그램 등록을 지웠습니다. 사진과 DB 는 그대로 있습니다.`);
 } else await install();
@@ -81,22 +85,9 @@ function pin(): void {
   console.log(t`Dock 에 고정했습니다.`);
 }
 
+/** 등록은 설치한 앱이 스스로 한다. 다시 설치하면 서명이 바뀌므로 그때마다 다시 올린다. */
 function register(): void {
-  mkdirSync(dirname(agent), { recursive: true });
-  writeFileSync(agent, `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>${APP_ID}</string>
-  <key>AssociatedBundleIdentifiers</key><array><string>${APP_ID}</string></array>
-  <key>ProgramArguments</key><array><string>${target}/Contents/MacOS/${APP_NAME}</string><string>${BACKGROUND_ARG}</string></array>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><false/>
-  <key>ProcessType</key><string>Interactive</string>
-</dict>
-</plist>
-`);
-  run('plutil', ['-lint', '-s', agent]);
-  run('launchctl', ['bootstrap', domain, agent]);
+  rmSync(agent, { force: true });
+  run(binary, [LOGIN_ITEM_ARGS.on]);
   console.log(t`시작프로그램에 등록했습니다. 로그인하면 창 없이 시작하고, Dock 아이콘을 누르면 창이 열립니다.`);
 }
