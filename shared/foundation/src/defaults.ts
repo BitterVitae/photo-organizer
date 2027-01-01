@@ -77,11 +77,14 @@ export const SYNC = {
   progressEvery: 50,
 } as const;
 
+/** 예약 실행. hours 는 고를 수 있는 시간 간격 */
+export const SCHEDULE = { hours: [1, 3, 6, 12], max: 10, tickMs: 30_000 } as const;
+
 export const GATEWAY = {
   host: '127.0.0.1', port: 47318, tokenBytes: 32, tokenParam: 'token', callPath: '/api/call', thumbnailPath: '/api/thumbnail/',
 } as const;
 
-export const UI = { jobPollMs: 1000, minWidth: 900, minHeight: 600, width: 1280, height: 820, background: '#1b1c1e', trafficLights: { x: 16, y: 19 }, storageToken: 'photo-organizer-token' } as const;
+export const UI = { jobPollMs: 1000, schedulePollMs: 5000, minWidth: 900, minHeight: 600, width: 1280, height: 820, background: '#1b1c1e', trafficLights: { x: 16, y: 19 }, storageToken: 'photo-organizer-token' } as const;
 
 export const IPC = { call: 'photo:call', thumbnail: 'photo:thumbnail', bridge: 'photoOrganizer' } as const;
 

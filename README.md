@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="frontend/desktop/build/icon.png" width="128" alt="Photo Organizer 아이콘">
+<img src="frontend/desktop/build/icon.png" width="128" alt="Photo Organizer icon">
 
 # Photo Organizer
 
-**iCloud 사진을 여행·등산·전시 같은 사건으로 묶어, 사진 앱 앨범과 내 Mac 폴더로 정리합니다.**
+**Groups your iCloud photos into events such as trips, hikes, and exhibitions, then files them into Photos albums and folders on your Mac.**
 
 ![macOS](https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white)
 ![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A5%2023.6-5FA04E?logo=nodedotjs&logoColor=white)
@@ -13,16 +13,342 @@
 ![Electron](https://img.shields.io/badge/Electron-44-47848F?logo=electron&logoColor=white)
 [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-<img src="docs/images/events.png" width="860" alt="사진을 일본 여행, 강원도 등산, 서울 전시 등으로 묶은 사건 화면">
+**English** · [한국어](#한국어)
 
-<sub>시험용 가짜 사진으로 찍은 화면입니다.</sub>
+<img src="docs/images/events.png" width="860" alt="Events screen with photos grouped into a trip to Japan, a hike in Gangwon, and an exhibition in Seoul">
+
+<sub>Screenshots use generated test photos. The app's interface and album names are currently in Korean.</sub>
 
 </div>
+
+## Features
+
+- **Groups by event.** It looks at places and the flow of each day, not just dates. Airport photos from the night before a flight join that trip, and lunch after an exhibition joins the exhibition.
+- **One button.** `새 사진 동기화` (Sync new photos) reads, groups, creates albums, and saves to folders.
+- **Schedules.** Pick days and times, or an interval, and the app reads new photos by itself.
+- **Your photos stay on your Mac.** It only uses the locations and scene labels that Photos has already made.
+- **Originals are never touched.** The photo library is read-only, and the app only ever adds albums to Photos.
+- **Mac app, web, and terminal** share the same features.
+
+## How photos are organized
+
+```mermaid
+flowchart LR
+  A[Photo library<br/>read-only] --> B[Group into events]
+  B --> C{Approve}
+  C --> D[Photos albums]
+  D --> E[Folders on your Mac]
+```
+
+Photos and the folders share one structure.
+
+```text
+~/Pictures/PhotoOrganizer/
+├── Originals/2026/04/…              originals, one copy per photo
+├── Albums/2026/
+│   ├── 해외여행/04-11 일본 여행/     trips abroad: one album per day
+│   ├── 등산/05-04 강원도 등산/       hikes
+│   ├── 일상/03월/                   daily life, screenshots, received photos: by month
+│   └── 맛집·음식/04월/              food, collected separately as well
+└── Database/photo_organizer.db
+```
+
+`Albums` holds clones, so it takes almost no extra space. Photos you delete from iCloud stay in `Originals`.
+
+## Getting started
+
+You need macOS, [Node.js](https://nodejs.org) 23.6 or later, and [pnpm](https://pnpm.io).
+
+```sh
+git clone https://github.com/BitterVitae/photo-organizer.git
+cd photo-organizer
+pnpm install
+pnpm install:mac      # installs into /Applications
+```
+
+Open the app and click **새 사진 동기화** (Sync new photos). Allow access when macOS asks about your photos and controlling the Photos app.
+Use `pnpm install:mac --login-item` to start at login, and `pnpm install:mac --uninstall` to remove the app. Uninstalling keeps your photos and database.
+
+> [!TIP]
+> To skip the confirmation on every sync, turn on `새 사진 동기화 때 확인 창 생략` on the **동기화** (Sync) screen. It applies only when you click the button and the sync only adds things. Removing anything from a folder still asks.
+
+### Schedules
+
+<img src="docs/images/schedules.png" width="860" alt="Schedules screen with a weekday evening check and a weekend sync">
+
+Add up to 10 schedules on the **예약** (Schedules) screen. There are no cron expressions to write.
+
+| Setting | Choices |
+|---|---|
+| What to do | Read and group only, or sync albums and folders too |
+| Repeat | Chosen days at a set time, or every 1, 3, 6, or 12 hours |
+
+- Schedules run while the Mac app is running, even with its window closed.
+- If your Mac was asleep or the app was closed, a missed schedule runs once when it is back.
+- A scheduled sync **always asks** before changing albums or folders, even if you skip confirmations for the button.
+- You get a notification when a read-and-group run finds new photos, or when any run fails.
+
+<details>
+<summary><b>Using the web and terminal</b></summary>
+
+Your terminal app needs permission to read the photo library.
+
+| Command | What it does |
+|---|---|
+| `pnpm web` | Open in the browser |
+| `pnpm desktop` | Run the Mac app without installing |
+| `pnpm cli sync` | Read new photos and update albums and folders |
+| `pnpm cli collect` | Read the library |
+| `pnpm cli analyze` | Group into events |
+| `pnpm cli albums` | Add confirmed events to Photos as albums |
+| `pnpm cli status` | Show status |
+| `pnpm cli plan [count]` | Make a folder sync plan |
+| `pnpm cli plans` | List plans |
+| `pnpm cli plan-approve <id>` | Review, approve, and run a plan |
+| `pnpm cli plan-run <id>` | Resume an interrupted plan |
+| `pnpm cli plan-cancel <id>` | Cancel a plan |
+
+| Environment variable | Default |
+|---|---|
+| `PHOTO_ORGANIZER_LIBRARY` | `~/Pictures/Photos Library.photoslibrary` |
+| `PHOTO_ORGANIZER_DATA_DIR` | `~/Pictures/PhotoOrganizer` |
+
+</details>
+
+## Safety
+
+| Principle | Meaning |
+|---|---|
+| Read-only | Only a temporary copy of the library database is opened. |
+| Approval | Albums and folders change only with your approval. |
+| No overwriting | If a different file has the same name, it stops. |
+| Never read | People's names, text in photos, hidden photos, and the trash |
+
+## Changing how photos are grouped and filed
+
+There are two steps, and you can swap the algorithm for each one (strategy pattern).
+
+```mermaid
+flowchart LR
+  P[Photos<br/>time, place, scene] --> C["1. PhotoClassifier<br/>which photos form one event?"]
+  C --> U{Approve}
+  U --> L["2. AlbumLayout<br/>which album does it go in?"]
+  L --> A["2026 / 해외여행 / 04-11 일본 여행"]
+```
+
+| Strategy | Input → output | Default |
+|---|---|---|
+| `PhotoClassifier` | all photos → list of events | [`ruleClassifier`](backend/engine/src/analyze.ts) |
+| `AlbumLayout` | one photo and its event → album paths | [`yearCategoryLayout`](backend/store/src/layout.ts) |
+
+The interfaces are in [`shared/api/src/strategy.ts`](shared/api/src/strategy.ts). Approval, storage, and protection of events you edited live outside the strategies, so they hold whichever one you use.
+
+### 1. Grouping into events
+
+The default algorithm is not an AI model. It is a set of **rules over time, place, and the scene labels from Photos**. The same photos always give the same result, and every photo keeps the reason it was placed.
+
+```mermaid
+flowchart TD
+  A[All photos] --> B["1. Set aside<br/>screenshots, received, undated"]
+  B --> C["2. Clean up locations<br/>drop GPS errors, infer missing ones"]
+  C --> D["3. Find the home area"]
+  D --> E["4. Pick out activities<br/>exhibitions, performances, hikes"]
+  E --> F["5. Connect trips<br/>days away from home"]
+  F --> G["6. Attach departures and arrivals<br/>airports, stations, terminals"]
+  G --> H["7. Attach to the day's main activity<br/>meals, getting around"]
+  H --> I["8. The rest: daily life by month"]
+```
+
+| Step | Rule |
+|---|---|
+| 1. Set aside | Screenshots and received photos never create an event. Received photos join one only in cases such as a companion sending similar photos that day. |
+| 2. Locations | A location that would require moving faster than a plane is a GPS error. A photo without a location follows the nearest one within 3 hours (12 hours when the photos before and after are in the same foreign country). |
+| 3. Home area | The neighborhood where you took photos on the most days each year, so it follows you when you move. |
+| 4. Activities | Looks for museum, performance, or hiking scenes close together in time. Hikes also use altitude. Abroad, these stay part of the trip. |
+| 5. Trips | Connects days abroad or at least 50 km from home. A full day at home ends the trip. |
+| 6. Departures and arrivals | Airports count from 24 hours before to 36 hours after a trip; stations and terminals, 6 hours either side. |
+| 7. Main activity | Joins an activity within 3 hours, or one that makes up at least half the day. Photos taken around home after a trip do not join it. |
+| 8. Daily life | Collects what is left by month. A day starts at 4 a.m. |
+
+**Example: how a trip to Japan is grouped**
+
+| Photo | Result | Why |
+|---|---|---|
+| Apr 10, 9 p.m., Incheon Airport | Trip to Japan | Airport within 24 hours before the trip (step 6) |
+| Apr 11–13, Tokyo | Trip to Japan | Consecutive days abroad (step 5) |
+| Apr 12, food, no location | Trip to Japan | Photos before and after are in Tokyo (step 2) |
+| Apr 14, midday, near home | Daily life | Back in the home area (step 7) |
+
+#### Confidence
+
+Each event gets a score from 0 to 100%, a weighted average of the items below. Items that do not apply are left out.
+
+| Item | Weight | What it checks |
+|---|---|---|
+| Place | 25 | Photos are in one area |
+| Time | 20 | Photos continue without long gaps |
+| Day | 20 | Few photos have unclear or wrong locations |
+| Scene | 20 | Many photos show the activity, such as hiking |
+| Continuity | 15 | No empty days in a multi-day event |
+
+Events at 90% or more with no warnings can be confirmed all at once. Day trips and trips with uncertain dates are capped at 85%, so you check them yourself.
+
+All times, distances, and weights are in [`analysis.ts`](shared/foundation/src/analysis.ts). The reasoning is in [decision 0004](docs/decisions/0004-day-first-classification.md) (Korean).
+
+#### Writing your own
+
+| Member | Purpose |
+|---|---|
+| `version` | Rule name stored with results. Change it whenever results would change. |
+| `group(photos)` | Takes all photos and returns events. |
+| `themeOf(photo)` | Decides what one photo shows (food, animals, scenery…). |
+
+Each photo has its local time `local`, position `lat` `lon` `altitude`, area `country` `province` `places`, scene `labels`, `isScreenshot`, and `sourceApp`. **The image itself is not passed in.**
+
+**Extend the default rules:** add the length to trip names, as in `일본 여행 (2 nights)`.
+
+```ts
+export const withNights: PhotoClassifier = {
+  ...ruleClassifier,
+  version: 'nights-1',
+  group: (photos) => ruleClassifier.group(photos).map((event) => {
+    if (!event.category.startsWith('TRAVEL') || !event.startDate || !event.endDate) return event;
+    const nights = (Date.parse(event.endDate) - Date.parse(event.startDate)) / 86_400_000;
+    return nights ? { ...event, title: `${event.title} (${nights} ${nights === 1 ? 'night' : 'nights'})` } : event;
+  }),
+};
+```
+
+**Start from scratch:** ignore places and make each day one event.
+
+```ts
+export const byDay: PhotoClassifier = {
+  version: 'by-day-1',
+  themeOf: ruleClassifier.themeOf,
+  group: (photos) => [...Map.groupBy(photos, (p) => p.local?.slice(0, 10) ?? null)].map(([date, list]) => ({
+    title: date ?? 'Undated photos', category: date ? 'DAILY' : 'UNKNOWN',
+    startDate: date, endDate: date, place: null,
+    confidence: date ? 1 : 0, evidence: [`${list.length} photos`], warnings: [],
+    photos: list.map((p) => ({ photoId: p.id, confidence: 1, reason: 'Taken on the same day' })),
+  })),
+};
+```
+
+- Include every photo **exactly once**. If any is missing or repeated, nothing is saved.
+- `category` must be an existing category code. The built-in ones are `CATEGORIES` in `analysis.ts`.
+- Events you have confirmed do not change when you group again with a new algorithm.
+
+### 2. Choosing the folder structure
+
+The default is `year / category / album`.
+
+| Photos | Album name | Example |
+|---|---|---|
+| One-day event | date and title | `2026/등산/05-04 강원도 등산` |
+| Multi-day event | one per day | `2026/해외여행/04-11 일본 여행`<br>`2026/해외여행/04-12 일본 여행` |
+| Daily life, screenshots, received | month | `2026/일상/03월` |
+| Food | also in a monthly album | `2026/맛집·음식/04월` |
+
+To change it, implement `albumsFor`. It receives these values for each photo.
+
+| Value | Meaning | Example |
+|---|---|---|
+| `category` | category code and name | `{ code: 'TRAVEL_ABROAD', name: '해외여행' }` |
+| `title` | event title | `일본 여행` |
+| `startDate`, `endDate` | first and last day of the event | `2026-04-11`, `2026-04-13` |
+| `photoDate` | day this photo was taken | `2026-04-12` |
+| `collective` | whether the event collects many things, like daily life | `false` |
+| `theme` | what the photo shows | `FOOD` |
+
+Return each path **from the outermost folder to the album name**. These are the results for the example photo above.
+
+**By month:** `2026/04/해외여행`
+
+```ts
+export const byMonth: AlbumLayout = {
+  albumsFor: ({ category, photoDate }) =>
+    photoDate ? [[photoDate.slice(0, 4), photoDate.slice(5, 7), category.name]] : [],
+};
+```
+
+**One album for a whole trip:** `2026/해외여행/04-11 일본 여행`
+
+```ts
+export const oneAlbumPerEvent: AlbumLayout = {
+  albumsFor: ({ category, title, startDate, collective, photoDate }) => {
+    const day = collective ? photoDate : startDate;
+    if (!day) return [];
+    return [[day.slice(0, 4), category.name, collective ? day.slice(5, 7) : `${day.slice(5)} ${title}`]];
+  },
+};
+```
+
+**In two albums at once:** `2026/해외여행/04` and `2026/All/04`
+
+```ts
+export const withAll: AlbumLayout = {
+  albumsFor: ({ category, photoDate }) => {
+    if (!photoDate) return [];
+    const year = photoDate.slice(0, 4), month = photoDate.slice(5, 7);
+    return [[year, category.name, month], [year, 'All', month]];
+  },
+};
+```
+
+- The first name must be a **four-digit year**, with at least one name below it. Otherwise the sync stops.
+- Return `[]` when there is no date to file by.
+- Only compute. Do not use files, the database, or the network.
+
+Characters that folder names cannot contain, such as `/`, are replaced for you.
+
+### Applying it
+
+1. Create the strategy file: layouts in `backend/store/src`, classifiers in `backend/engine/src`. Export it from `index.ts` in the same folder.
+2. Change `DEFAULT_STRATEGIES` in [`host.ts`](backend/host/src/host.ts). It applies to the Mac app, web, and terminal.
+
+   ```ts
+   export const DEFAULT_STRATEGIES: Strategies = { classifier: ruleClassifier, layout: byMonth };
+   ```
+
+3. Check with `pnpm verify`, then reinstall the app with `pnpm install:mac`.
+
+> [!WARNING]
+> If you change the layout after syncing, Photos gets new albums and the old ones stay. The app never deletes albums, so you would remove them in Photos yourself. It is best to decide before your first sync.
+
+## Development
+
+```text
+shared/     constants, command table, strategy interfaces
+backend/    library reading, database, grouping and sync, command handling
+frontend/   screens (Svelte), Mac app (Electron), terminal and web server
+```
+
+```sh
+pnpm verify                                 # dependency rules, types, tests, builds
+node scripts/demo-library.ts <new folder>   # a fake library to use instead of real photos
+pnpm icons                                  # rebuild the icons
+```
+
+- [Specification](docs/SPEC.md) and [design decisions](docs/decisions) (Korean): if they differ, the decisions win.
+- [CLAUDE.md](CLAUDE.md) (Korean): rules and skills for working with Claude Code
+
+## License
+
+[MIT](LICENSE). The bundled [Pretendard](frontend/ui/licenses/pretendard.txt) font and [Lucide](frontend/ui/licenses/lucide.txt) icons keep their own licenses.
+
+---
+
+# 한국어
+
+[English](#photo-organizer) · **한국어**
+
+**iCloud 사진을 여행·등산·전시 같은 사건으로 묶어, 사진 앱 앨범과 내 Mac 폴더로 정리합니다.** 화면은 [위](#photo-organizer)에 있습니다.
 
 ## 특징
 
 - **사건으로 묶습니다.** 날짜만 보지 않고 장소와 하루의 흐름을 함께 봅니다. 출국 전날의 공항 사진은 그 여행에, 전시를 보고 먹은 점심은 그 전시에 들어갑니다.
 - **버튼 하나로 끝납니다.** `새 사진 동기화` 가 읽기, 분류, 앨범 만들기, 폴더 저장을 이어서 합니다.
+- **예약할 수 있습니다.** 요일과 시각이나 시간 간격을 고르면 앱이 새 사진을 알아서 읽습니다.
 - **사진은 밖으로 나가지 않습니다.** 사진 앱이 Mac 에 만들어 둔 위치와 장면 정보만 씁니다.
 - **원본을 건드리지 않습니다.** 사진 보관함은 읽기만 하고, 사진 앱에는 앨범을 더하기만 합니다.
 - **Mac 앱, 웹, 터미널**이 같은 기능을 씁니다.
@@ -67,7 +393,21 @@ pnpm install:mac      # 응용 프로그램 폴더에 설치
 로그인할 때 자동으로 시작하려면 `pnpm install:mac --login-item`, 지우려면 `pnpm install:mac --uninstall` 을 실행합니다. 지워도 사진과 DB 는 남습니다.
 
 > [!TIP]
-> 매번 확인하기 번거로우면 앱의 **동기화** 화면에서 `새 사진 동기화 때 확인 창 생략` 을 켜세요. 더하기만 하는 작업에 적용되고, 폴더에서 빼는 작업은 계속 확인합니다.
+> 매번 확인하기 번거로우면 앱의 **동기화** 화면에서 `새 사진 동기화 때 확인 창 생략` 을 켜세요. 버튼을 직접 눌렀고 더하기만 할 때 적용되며, 폴더에서 빼는 작업은 계속 확인합니다.
+
+### 예약
+
+**예약** 화면에서 10개까지 만들 수 있습니다. cron 식을 쓸 필요가 없습니다.
+
+| 설정 | 고를 수 있는 것 |
+|---|---|
+| 할 일 | 읽고 분류만, 또는 앨범과 폴더까지 동기화 |
+| 반복 | 고른 요일의 정한 시각, 또는 1·3·6·12시간마다 |
+
+- Mac 앱이 켜져 있는 동안 실행합니다. 창은 닫아도 됩니다.
+- 잠자기 중이거나 앱이 꺼져 있어 놓친 예약은 다시 켜졌을 때 한 번만 실행합니다.
+- 예약한 동기화는 앨범과 폴더를 바꾸기 전에 **늘 묻습니다.** 확인 창 생략을 켰어도 같습니다.
+- `읽고 분류만` 예약이 새 사진을 찾았거나, 실행에 실패하면 알림으로 알려 줍니다.
 
 <details>
 <summary><b>웹과 터미널로 쓰기</b></summary>
@@ -146,7 +486,7 @@ flowchart TD
 | 2. 위치 다듬기 | 비행기보다 빨리 움직여야 하는 위치는 GPS 오류로 봅니다. 위치가 없으면 3시간(앞뒤가 같은 해외 나라면 12시간) 안의 가까운 사진을 따릅니다. |
 | 3. 생활권 | 해마다 가장 여러 날 사진을 찍은 동네입니다. 이사해도 그해 기준으로 바뀝니다. |
 | 4. 활동 | 미술관, 공연, 등산 장면이 일정 시간에 모여 있는지 봅니다. 등산은 고도 변화도 봅니다. 해외에서는 떼지 않고 여행에 둡니다. |
-| 5. 여행 | 해외이거나 생활권에서 50km 넘게 떨어진 날을 잇습니다. 중간에 하루 종일 생활권에 있었다면 끝난 것으로 봅니다. |
+| 5. 여행 | 해외이거나 생활권에서 50km 이상 떨어진 날을 잇습니다. 중간에 하루 종일 생활권에 있었다면 끝난 것으로 봅니다. |
 | 6. 출발·도착 | 공항은 여행 전 24시간과 여행 뒤 36시간, 역과 터미널은 앞뒤 6시간까지 그 여행입니다. |
 | 7. 주된 활동 | 3시간 안의 가까운 활동이나, 그날 절반 이상을 차지한 활동에 붙입니다. 여행에서 돌아와 생활권에서 찍은 사진은 붙이지 않습니다. |
 | 8. 일상 | 남은 사진을 한 달에 하나로 모읍니다. 하루는 새벽 4시에 시작합니다. |

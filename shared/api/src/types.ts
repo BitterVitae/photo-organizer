@@ -22,6 +22,8 @@ export type QuickSync = { available: boolean; on: boolean };
 export type JobState = {
   kind: 'idle' | 'collect' | 'analyze' | 'albums' | 'confirm' | 'sync';
   done: number; total: number; failed: number;
+  /** 끝난 작업 수. 화면이 보는 사이에 시작하고 끝난 작업도 알아차리게 한다. */
+  finished: number;
   /** 마지막으로 끝난 작업의 결과. 성공이면 안내, 실패면 이유 */
   last: { ok: boolean; message: string } | null;
 };

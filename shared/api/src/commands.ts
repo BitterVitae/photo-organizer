@@ -1,4 +1,5 @@
 import type { Theme } from '@photo-organizer/foundation';
+import type { ScheduleInfo, ScheduleRule } from './schedule.ts';
 import type { AlbumInfo, Classification, EventInfo, EventStatus, JobState, Overview, PhotoPage, PlanSummary, QuickSync, Reply } from './types.ts';
 
 type PlanRef = { planId: number };
@@ -31,6 +32,12 @@ export type Commands = {
   getQuickSync: { args: Record<string, never>; result: QuickSync };
   /** 켤 때는 Mac 확인 창에서 승인해야 한다. 끄는 것은 작업 중에도 바로 된다. */
   setQuickSync: { args: { on: boolean }; result: null };
+  /** 예약은 어디서나 고칠 수 있지만 실행은 켜져 있는 Mac 앱만 한다. */
+  listSchedules: { args: Record<string, never>; result: ScheduleInfo[] };
+  /** scheduleId 가 없으면 새로 만든다. */
+  saveSchedule: { args: { scheduleId?: number | undefined; rule: ScheduleRule }; result: null };
+  setScheduleOn: { args: { scheduleId: number; on: boolean }; result: null };
+  deleteSchedule: { args: { scheduleId: number }; result: null };
   addCategory: { args: { name: string }; result: { code: string } };
   /** 계획만 만든다. 받을 것이 없으면 null */
   createPlan: { args: { limit?: number | undefined }; result: PlanSummary | null };
@@ -44,6 +51,7 @@ export type CommandName = keyof Commands;
 const NAMES: Record<CommandName, true> = {
   getOverview: true, listAlbums: true, listPhotos: true, listPlans: true, getJob: true,
   analyze: true, getClassification: true, listEvents: true, setEventStatus: true, editEvent: true, mergeEvents: true, splitEvent: true, movePhotos: true, addCategory: true, exportAlbums: true, syncNew: true, getQuickSync: true, setQuickSync: true,
+  listSchedules: true, saveSchedule: true, setScheduleOn: true, deleteSchedule: true,
   collect: true, createPlan: true, requestApproval: true, resumePlan: true, cancelPlan: true,
 };
 export const isCommandName = (name: unknown): name is CommandName => typeof name === 'string' && Object.hasOwn(NAMES, name);

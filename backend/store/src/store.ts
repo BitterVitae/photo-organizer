@@ -104,6 +104,8 @@ const MIGRATIONS = [`
   DROP VIEW event_entries;
   ALTER TABLE events DROP COLUMN folder_path;
   ALTER TABLE events DROP COLUMN album_name;
+`, `
+  CREATE TABLE schedules (schedule_id INTEGER PRIMARY KEY, rule TEXT NOT NULL, next_at TEXT, last_at TEXT, last_ok INTEGER, last_message TEXT);
 `];
 
 /** 복사 검증을 할 수 있어 계획에 넣을 수 있는 사진. 계획과 현황이 같은 기준을 쓴다. */

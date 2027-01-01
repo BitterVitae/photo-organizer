@@ -6,12 +6,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
-import type { EventInfo, PlanSummary } from '@photo-organizer/api';
+import { describeSchedule, nextRun, SCHEDULE_FAILED, type EventInfo, type PlanSummary, type ScheduleInfo, type ScheduleRule } from '@photo-organizer/api';
 import type { AlbumRequest, AlbumResult, AlbumWriter } from '@photo-organizer/engine';
 import { ENV, GATEWAY, LIBRARY, SYNC } from '@photo-organizer/foundation';
+import { Schedules } from '@photo-organizer/store';
 import { FakeLibrary, id, type FakeAsset } from '@photo-organizer/library/testing';
 import type { ApprovalRequest, Confirm } from './confirm.ts';
 import { startGateway } from './gateway.ts';
+import { withLock } from './lock.ts';
 import { Host } from './host.ts';
 import { resolvePaths } from './paths.ts';
 
@@ -327,4 +329,86 @@ test('생략으로 승인한 계획이 중단되면 웹과 CLI 는 다시 묻고
   shown.length = 0;
   await ok('syncNew'); await host.idle();
   assert.equal(turnedOff, true); assert.equal(shown.length, 1); assert.match(shown[0]!.question, /동기화 계획/);
+});
+const RULE: ScheduleRule = { action: 'check', every: 'hours', hours: 3, days: [1], time: '21:00', on: true };
+const later = (hours: number) => new Date(Date.now() + hours * 3_600_000);
+test('읽고 분류만 하는 예약은 때가 됐을 때만 돌고, 앨범과 폴더는 건드리지 않는다', async (t) => {
+  const shown: ApprovalRequest[] = [], notes: string[] = [];
+  const { host, ok, paths } = setup(t, async (r) => { shown.push(r); return SYNC.approvalWord; });
+  await ok('saveSchedule', { rule: RULE });
+  const run = (at: Date) => host.runDueSchedule((m) => notes.push(m), at);
+  await run(later(2)); assert.equal(((await ok('listSchedules')) as ScheduleInfo[])[0]!.lastAt, null);
+  await run(later(10)); // 여러 번 놓쳤어도 한 번만 돈다.
+  await run(later(10));
+  const [item] = await ok('listSchedules') as ScheduleInfo[];
+  assert.equal(item!.lastOk, true, item!.lastMessage ?? ''); assert.match(item!.lastMessage!, /새 사진 1장/);
+  assert.ok(Date.parse(item!.nextAt!) > later(12.9).getTime());
+  await run(later(14)); // 새 사진이 없으면 알리지 않는다.
+  assert.deepEqual([notes.length, shown.length, existsSync(paths.originalsDir)], [1, 0, false]);
+  assert.deepEqual((await ok('listEvents') as EventInfo[]).map((e) => e.status), ['candidate']);
+});
+test('예약한 동기화는 확인 창 생략을 켰어도 묻고, 거절하면 아무것도 바꾸지 않는다', async (t) => {
+  const calls: AlbumRequest[] = [], shown: ApprovalRequest[] = [], notes: string[] = [];
+  let answer: string = SYNC.approvalWord;
+  const { host, ok, paths } = setup(t, async (r) => { shown.push(r); return answer; }, fakePhotosApp({ saves: true }, calls), located, true);
+  await ok('setQuickSync', { on: true }); await host.idle(); shown.length = 0; answer = '취소';
+  await ok('saveSchedule', { rule: { ...RULE, action: 'sync' } });
+  await host.runDueSchedule((m) => notes.push(m), later(4));
+  assert.deepEqual([shown.length, calls.length, existsSync(paths.originalsDir)], [1, 0, false]);
+  assert.deepEqual(notes, [SCHEDULE_FAILED]);
+});
+test('예약한 동기화의 폴더 계획도 확인 창 생략과 상관없이 묻는다', async (t) => {
+  const shown: ApprovalRequest[] = [], state: { lib?: FakeLibrary; saves: boolean } = { saves: true };
+  const { host, ok, lib } = setup(t, async (r) => { shown.push(r); return SYNC.approvalWord; }, fakePhotosApp(state, []), located, true);
+  state.lib = lib;
+  await ok('setQuickSync', { on: true }); await host.idle(); shown.length = 0;
+  await ok('saveSchedule', { rule: { ...RULE, action: 'sync' } });
+  await host.runDueSchedule(() => {}, later(4));
+  assert.equal(host.job.last?.ok, true, host.job.last?.message); assert.equal(shown.length, 2);
+});
+test('작업 중이면 예약을 넘기지 않고, 끄거나 지운 예약은 돌지 않는다', async (t) => {
+  let release = (_: string) => {};
+  const { host, ok, open } = setup(t, () => new Promise((r) => { release = r; }));
+  await ok('collect'); await host.idle();
+  const { planId } = await ok('createPlan') as PlanSummary;
+  await ok('saveSchedule', { rule: RULE });
+  const first = async () => (await ok('listSchedules') as ScheduleInfo[])[0]!, before = (await first()).nextAt;
+  await ok('requestApproval', { planId });
+  const other = open(); t.after(() => other.close());
+  for (const h of [host, other]) await h.runDueSchedule(() => {}, later(4));
+  assert.deepEqual([(await first()).nextAt, (await first()).lastAt], [before, null]);
+  release(''); await host.idle();
+  const { scheduleId } = await first();
+  await ok('saveSchedule', { scheduleId, rule: { ...RULE, hours: 6 } });
+  await ok('setScheduleOn', { scheduleId, on: false });
+  assert.equal((await first()).hours, 6, '켜짐만 바뀐다');
+  await host.runDueSchedule(() => {}, later(4));
+  assert.deepEqual([(await first()).nextAt, (await first()).lastAt], [null, null]);
+  await ok('deleteSchedule', { scheduleId });
+  assert.equal((await host.handle('saveSchedule', { scheduleId, rule: RULE })).ok, false);
+  assert.equal((await host.handle('setScheduleOn', { scheduleId, on: true })).ok, false);
+  for (const bad of [{ hours: 2 }, { days: [] }, { days: [7] }, { time: '24:00' }]) assert.equal((await host.handle('saveSchedule', { rule: { ...RULE, ...bad } })).ok, false);
+});
+test('요일 예약은 다음에 오는 그 요일과 시각이다', () => {
+  const week = (days: number[], time = '21:00'): ScheduleRule => ({ ...RULE, every: 'week', days, time }), friday = new Date(2027, 0, 1, 21, 0);
+  assert.deepEqual(nextRun(week([5]), friday), new Date(2027, 0, 8, 21, 0));
+  assert.deepEqual(nextRun(week([5], '21:01'), friday), new Date(2027, 0, 1, 21, 1));
+  assert.deepEqual(nextRun(week([1, 3]), friday), new Date(2027, 0, 4, 21, 0));
+  assert.deepEqual([week([0, 6]), week([1, 2, 3, 4, 5]), week([3, 0]), RULE].map(describeSchedule), ['주말 21:00', '평일 21:00', '매주 수·일 21:00', '3시간마다']);
+});
+test('잠금을 확인한 뒤 다른 프로그램이 끼어들어도 예약을 잃지 않는다', async (t) => {
+  let release = () => {};
+  const { host, ok, paths } = setup(t, async () => '');
+  await ok('saveSchedule', { rule: RULE });
+  const item = async () => (await ok('listSchedules') as ScheduleInfo[])[0]!, before = await item(), notes: string[] = [];
+  // 예약이 됐는지 묻는 바로 그때 다른 프로그램이 잠금을 잡는다.
+  const isDue = Schedules.prototype.isDue;
+  let other = Promise.resolve();
+  Schedules.prototype.isDue = function (now) { other = withLock(paths.lockFile, () => new Promise<void>((r) => { release = r; })); return isDue.call(this, now); };
+  try { await host.runDueSchedule((m) => notes.push(m), later(4)); } finally { Schedules.prototype.isDue = isDue; }
+  assert.deepEqual([await item(), notes], [before, []]);
+  release(); await other;
+  await host.runDueSchedule(() => {}, later(4));
+  assert.equal((await item()).lastOk, true);
+  assert.equal(host.job.finished, 2);
 });

@@ -1,6 +1,7 @@
 {
   "name": "photo-organizer",
   "version": "0.2.0",
+  "description": "macOS app that groups your iCloud photos into events (trips, hikes, exhibitions) and files them into Photos albums and local folders",
   "private": true,
   "license": "MIT",
   "type": "module",

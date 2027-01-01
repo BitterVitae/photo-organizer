@@ -1,9 +1,9 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { ALBUMS_ONLY_ADDED, describeAlbums, describeBlocked, describeChanged, describeConfirmed, describeConfirming, describeLater, describeOpenPlans, describePlan, describeStaleAlbums, describeUnsure, describeUnverified, isCommandName, isOpenPlan, isSureEvent, NOTHING_TO_SYNC, PHOTOS_UNCHANGED, PARSERS, QUICK_SYNC_LABEL, QUICK_SYNC_NOTES, QUICK_SYNC_OFF, QUICK_SYNC_ON, PHOTO_ID, type CommandName, type Commands, type EventInfo, type JobState, type PlanSummary, type Reply, type Strategies } from '@photo-organizer/api';
+import { ALBUMS_ONLY_ADDED, describeAlbums, describeBlocked, describeChanged, describeChecked, describeConfirmed, describeConfirming, describeLater, describeOpenPlans, describePlan, describeStaleAlbums, describeUnsure, describeUnverified, isCommandName, isOpenPlan, isSureEvent, NOTHING_TO_SYNC, PHOTOS_UNCHANGED, PARSERS, QUICK_SYNC_LABEL, QUICK_SYNC_NOTES, QUICK_SYNC_OFF, QUICK_SYNC_ON, SCHEDULE_FAILED, PHOTO_ID, type CommandName, type Commands, type EventInfo, type JobState, type PlanSummary, type Reply, type ScheduleInfo, type Strategies } from '@photo-organizer/api';
 import { classify, extractMetadata, forgetLostFiles, ruleClassifier, runPlan, type AlbumWriter, type OriginalExporter } from '@photo-organizer/engine';
-import { LIMITS, SYNC } from '@photo-organizer/foundation';
+import { LIMITS, SCHEDULE, SYNC } from '@photo-organizer/foundation';
 import { albumItemKey, cleanSnapshots, PhotosLibrarySource, readThumbnail, resolveCaptureDate } from '@photo-organizer/library';
-import { countAlbums, Events, photoExists, readAlbums, readOverview, readPhotos, requireApproval, Store, SyncPlans, yearCategoryLayout } from '@photo-organizer/store';
+import { countAlbums, Events, photoExists, readAlbums, readOverview, readPhotos, requireApproval, Schedules, Store, SyncPlans, yearCategoryLayout } from '@photo-organizer/store';
 import type { Confirm } from './confirm.ts';
 import { withLock } from './lock.ts';
 import type { AppPaths } from './paths.ts';
@@ -28,7 +28,9 @@ export class Host {
   readonly #store: Store;
   readonly #plans: SyncPlans;
   readonly #events: Events;
-  #job: JobState = { kind: 'idle', done: 0, total: 0, failed: 0, last: null };
+  readonly #schedules: Schedules;
+  #timer: NodeJS.Timeout | undefined;
+  #job: JobState = { kind: 'idle', done: 0, total: 0, failed: 0, finished: 0, last: null };
   #running: Promise<void> = Promise.resolve();
 
   constructor({ paths, confirm, exporter, albums, strategies, quickSync = false, albumSettleMs = SYNC.albumSettleMs }: HostOptions) {
@@ -38,6 +40,7 @@ export class Host {
     this.#store = new Store(paths.databaseFile);
     this.#plans = new SyncPlans(this.#store);
     this.#events = new Events(this.#store, this.#strategies.layout);
+    this.#schedules = new Schedules(this.#store);
   }
 
   readonly #handlers: Handlers = {
@@ -46,7 +49,7 @@ export class Host {
     listPhotos: (args) => readPhotos(this.#store, args),
     listPlans: () => this.#plans.list(),
     getJob: () => this.#job,
-    collect: () => this.#start('collect', (report) => this.#collect(report)),
+    collect: () => this.#start('collect', async (report) => (await this.#collect(report)).message),
     analyze: () => this.#start('analyze', async () => this.#analyze()),
     getClassification: () => this.#events.classification(),
     listEvents: ({ category }) => this.#events.list(category),
@@ -81,6 +84,10 @@ export class Host {
       });
     },
     syncNew: () => this.#start('collect', (report) => this.#syncNew(report)),
+    listSchedules: () => this.#schedules.list(),
+    saveSchedule: ({ scheduleId, rule }) => { this.#schedules.save(scheduleId, rule); return null; },
+    setScheduleOn: ({ scheduleId, on }) => { this.#schedules.setOn(scheduleId, on); return null; },
+    deleteSchedule: ({ scheduleId }) => { this.#schedules.remove(scheduleId); return null; },
     addCategory: ({ name }) => this.#events.addCategory(name),
     createPlan: ({ limit }) => this.#plans.propose(this.#paths.originalsDir, limit),
     requestApproval: ({ planId }) => {
@@ -119,17 +126,54 @@ export class Host {
   get job(): JobState { return this.#job; }
   /** 진행 중인 작업이 끝날 때까지 기다린다. 실패해도 던지지 않고 job.last 에 남긴다. */
   idle(): Promise<void> { return this.#running; }
-  async close(): Promise<void> { await this.#running; this.#store.close(); }
+  async close(): Promise<void> { clearInterval(this.#timer); await this.#running; this.#store.close(); }
+
+  /** 예약을 지켜본다. 계속 켜져 있는 Mac 앱만 부른다. notify 에는 사람이 알아야 할 결과만 준다. */
+  watchSchedules(notify: (message: string) => void): void {
+    clearInterval(this.#timer);
+    const tick = () => void this.runDueSchedule(notify).catch(() => notify(SCHEDULE_FAILED));
+    this.#timer = setInterval(tick, SCHEDULE.tickMs);
+    tick();
+  }
+  /** 때가 된 예약을 하나 돌린다. 다른 작업이 진행 중이면 예약을 넘기지 않고 다음 번에 다시 본다. */
+  async runDueSchedule(notify: (message: string) => void, now = new Date()): Promise<void> {
+    if (this.#job.kind !== 'idle' || !await withLock(this.#paths.lockFile, async () => true).catch(() => false)) return;
+    if (this.#job.kind !== 'idle') return; // 잠금을 보는 사이에 사람이 누른 작업이 먼저다.
+    if (!this.#schedules.isDue(now)) return;
+    let due: ScheduleInfo | null = null, news = false;
+    this.#start('collect', async (report) => {
+      // 잠금 안에서 맡아야 그 사이 다른 프로그램이 작업을 시작해도 예약이 그냥 넘어가지 않는다.
+      due = this.#schedules.claim(now);
+      if (!due) return NOTHING_TO_SYNC;
+      if (due.action === 'sync') return this.#syncNew(report, false);
+      const r = await this.#check(report);
+      news = r.news;
+      return r.message;
+    });
+    await this.#running;
+    const last = this.#job.last!, ran = due as ScheduleInfo | null;
+    if (!ran) return;
+    this.#schedules.finished(ran.scheduleId, last);
+    if (!last.ok) notify(SCHEDULE_FAILED); else if (news) notify(last.message);
+  }
+  /** 읽고 묶기만 한다. 앨범과 폴더는 바꾸지 않는다. */
+  async #check(report: Report): Promise<{ message: string; news: boolean }> {
+    const { added } = await this.#collect(report);
+    this.#phase('analyze');
+    this.#analyze();
+    const candidates = this.#events.list().filter((e) => e.status === 'candidate' && e.count > 0), sure = candidates.filter(isSureEvent).length;
+    return { message: describeChecked(added, sure, candidates.length - sure), news: added > 0 };
+  }
 
   #idleOnly(): void { if (this.#job.kind !== 'idle') throw new Error('이미 진행 중인 작업이 있습니다.'); }
 
   #start(kind: JobState['kind'], work: (report: Report) => Promise<string>): null {
     this.#idleOnly();
-    this.#job = { kind, done: 0, total: 0, failed: 0, last: null };
+    this.#job = { ...this.#job, kind, done: 0, total: 0, failed: 0, last: null };
     const report: Report = (p) => { this.#job = { ...this.#job, ...p }; };
     this.#running = withLock(this.#paths.lockFile, () => work(report)).then(
-      (message) => { this.#job = { ...this.#job, kind: 'idle', last: { ok: true, message } }; },
-      (e: Error) => { this.#job = { ...this.#job, kind: 'idle', last: { ok: false, message: e.message } }; });
+      (message) => { this.#job = { ...this.#job, kind: 'idle', finished: this.#job.finished + 1, last: { ok: true, message } }; },
+      (e: Error) => { this.#job = { ...this.#job, kind: 'idle', finished: this.#job.finished + 1, last: { ok: false, message: e.message } }; });
     return null;
   }
 
@@ -151,8 +195,9 @@ export class Host {
   /** 도중에 꺼도 바로 따르도록 생략하기 직전마다 다시 읽는다. */
   #quick(): boolean { return this.#quickSync && this.#store.setting('quickSync'); }
 
-  /** 읽기 → 묶기 → 앨범(승인) → 폴더(승인). 확인 창 생략을 켰으면 더하기만 하는 승인은 묻지 않는다. 어느 승인이든 거절하면 거기서 멈춘다. 폴더 계획은 앨범을 만든 뒤라야 정해져서 승인을 따로 받는다. */
-  async #syncNew(report: Report): Promise<string> {
+  /** 읽기 → 묶기 → 앨범(승인) → 폴더(승인). 확인 창 생략을 켰으면 더하기만 하는 승인은 묻지 않는다. 예약으로 돌 때(byPerson 이 false)는 생략을 켰어도 늘 묻는다. 어느 승인이든 거절하면 거기서 멈춘다. 폴더 계획은 앨범을 만든 뒤라야 정해져서 승인을 따로 받는다. */
+  async #syncNew(report: Report, byPerson = true): Promise<string> {
+    const skip = () => byPerson && this.#quick();
     const notes: string[] = [];
     let ok = true;
     await this.#collect(report);
@@ -160,7 +205,7 @@ export class Host {
     this.#analyze();
     const candidates = this.#events.list().filter((e) => e.status === 'candidate' && e.count > 0), sure = candidates.filter(isSureEvent);
     // 창에 이름을 보여 줄 수 있는 만큼만 확정한다. 창을 생략하면 나눌 이유가 없다.
-    const quick = this.#quick(), shown = quick ? sure : sure.slice(0, LIMITS.approvalTitles), { wanted, stale } = this.#events.previewAlbums(shown.map((e) => e.eventId));
+    const quick = skip(), shown = quick ? sure : sure.slice(0, LIMITS.approvalTitles), { wanted, stale } = this.#events.previewAlbums(shown.map((e) => e.eventId));
     // 어차피 넣지 못할 앨범은 누를 때마다 승인을 묻지 않는다.
     const blocked = this.#events.blockedAlbums(wanted);
     for (const path of blocked) wanted.delete(path);
@@ -178,7 +223,7 @@ export class Host {
     const waiting = this.#plans.list().filter((p) => p.status === 'proposed'), made = this.#plans.propose(this.#paths.originalsDir);
     for (const plan of made ? [...waiting, made] : waiting) {
       // 전부터 남은 계획과 폴더에서 빼는 계획은 생략을 켰어도 묻는다.
-      try { if (this.#quick() && plan.planId === made?.planId && plan.removeCount === 0) this.#plans.approveUnseen(plan.planId); else await this.#approvePlan(plan); } catch (e) {
+      try { if (skip() && plan.planId === made?.planId && plan.removeCount === 0) this.#plans.approveUnseen(plan.planId); else await this.#approvePlan(plan); } catch (e) {
         // 방금 만든 계획만 취소한다. 전부터 있던 것은 사용자가 만든 것일 수 있다.
         if (made) this.#plans.cancel(made.planId);
         throw new Error([...notes, `폴더 동기화: ${(e as Error).message}`].join(' '));
@@ -214,11 +259,11 @@ export class Host {
     return { library, r };
   }
 
-  async #collect(report: Report): Promise<string> {
+  async #collect(report: Report): Promise<{ message: string; added: number }> {
     const { library, r } = await this.#scan();
     const meta = await this.#metadata(report);
     const note = library.albums ? '' : ' 사진 앱에 연도 폴더가 없어 앨범 구성은 이전 것을 유지했습니다.';
-    return `사진 ${r.seen}개 확인. 추가 ${r.added}, 변경 ${r.changed}, 사라짐 ${r.missing}. ${meta}${note}`;
+    return { message: `사진 ${r.seen}개 확인. 추가 ${r.added}, 변경 ${r.changed}, 사라짐 ${r.missing}. ${meta}${note}`, added: r.added };
   }
 
   #analyze(): string {

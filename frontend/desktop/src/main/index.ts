@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PhotosAppAlbums, PhotosAppExporter } from '@photo-organizer/engine';
 import { APP_NAME, BACKGROUND_ARG, ENV, IPC, UI } from '@photo-organizer/foundation';
 import { confirmWithMacDialog, Host, resolvePaths } from '@photo-organizer/host';
-import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Notification, type IpcMainInvokeEvent } from 'electron';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const page = join(here, '../renderer/index.html');
@@ -39,7 +39,13 @@ function start(): void {
   const icon = join(here, '../../build/icon.png');
   if (existsSync(icon)) app.dock?.setIcon(icon);
   if (!process.argv.includes(BACKGROUND_ARG)) open();
-  app.on('second-instance', () => { const w = BrowserWindow.getAllWindows()[0]; if (w) { w.restore(); w.focus(); } else open(); });
+  const show = () => { const w = BrowserWindow.getAllWindows()[0]; if (w) { w.restore(); w.focus(); } else open(); };
+  app.on('second-instance', show);
+  host.watchSchedules((body) => {
+    const notice = new Notification({ title: APP_NAME, body });
+    notice.on('click', show);
+    notice.show();
+  });
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) open(); });
   // macOS 관례대로 창을 닫아도 작업은 이어진다. 앱을 끝내면 중단되고, 다음에 이어서 할 수 있다.
   app.on('window-all-closed', () => undefined);

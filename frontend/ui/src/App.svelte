@@ -10,12 +10,13 @@
   import Events from './Events.svelte';
   import Icon, { type IconName } from './Icon.svelte';
   import Photos from './Photos.svelte';
+  import Schedules from './Schedules.svelte';
   import StatusBar from './StatusBar.svelte';
   import Sync from './Sync.svelte';
 
   /** trafficLights: 제목 막대 왼쪽에 macOS 창 버튼 자리를 비운다(Electron). */
   let { client, trafficLights = false }: { client: PhotoClient; trafficLights?: boolean } = $props();
-  type View = { page: 'dashboard' } | { page: 'sync' } | { page: 'events'; category?: string } | { page: 'event'; eventId: string; category?: string } | { page: 'photos'; title: string; filter: PhotoFilter };
+  type View = { page: 'dashboard' } | { page: 'sync' } | { page: 'schedules' } | { page: 'events'; category?: string } | { page: 'event'; eventId: string; category?: string } | { page: 'photos'; title: string; filter: PhotoFilter };
 
   let view = $state<View>({ page: 'dashboard' });
   let overview = $state<Overview | null>(null);
@@ -41,12 +42,12 @@
     revision++;
   }
   async function poll() {
-    const before = job?.kind;
+    const before = job?.finished;
     const reply = await client.call('getJob', {});
     if (!reply.ok) { offline = reply.message; return; }
     if (offline) { offline = ''; error = ''; }
     job = reply.value;
-    if (before && before !== 'idle' && job.kind === 'idle') await refresh();
+    if (before !== undefined && before !== job.finished) await refresh();
   }
   async function run<N extends CommandName>(name: N, args: Commands[N]['args']) {
     error = '';
@@ -72,7 +73,7 @@
   const show = (path: string) => path.split('/').at(-1)!.replaceAll(':', '/');
   const photosKey = $derived(view.page === 'photos' ? JSON.stringify(view.filter) : '');
   const category = $derived(view.page === 'events' || view.page === 'event' ? view.category : undefined);
-  const title = $derived(view.page === 'dashboard' ? '현황' : view.page === 'sync' ? '동기화' : view.page === 'photos' ? view.title : classes?.categories.find((c) => c.code === category)?.name ?? '모든 사건');
+  const title = $derived(view.page === 'dashboard' ? '현황' : view.page === 'sync' ? '동기화' : view.page === 'schedules' ? '예약' : view.page === 'photos' ? view.title : classes?.categories.find((c) => c.code === category)?.name ?? '모든 사건');
   const nav = 'relative flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-md px-3 text-left transition-colors';
   const tone = (selected: boolean) => selected ? 'bg-selected font-semibold text-ink' : 'text-muted hover:bg-hover hover:text-ink';
 </script>
@@ -104,6 +105,7 @@
       <button class="btn btn-primary mb-2 min-h-8 w-full" disabled={busy || !job} onclick={() => run('syncNew', {})}><Icon name="sync" />{SYNC_NEW_LABEL}</button>
       {@render item('현황', view.page === 'dashboard', () => (view = { page: 'dashboard' }), undefined, 'overview')}
       {@render item('동기화', view.page === 'sync', () => (view = { page: 'sync' }), undefined, 'plans')}
+      {@render item('예약', view.page === 'schedules', () => (view = { page: 'schedules' }), undefined, 'schedule')}
       {@render item('모든 사진', view.page === 'photos' && photosKey === '{}', () => (view = { page: 'photos', title: '모든 사진', filter: {} }), overview?.total, 'photo')}
       {@render section('사건')}
       {@render item('모든 사건', (view.page === 'events' || view.page === 'event') && !view.category, () => (view = { page: 'events' }), undefined, 'events')}
@@ -136,6 +138,8 @@
         <Dashboard {overview} />
       {:else if view.page === 'sync'}
         <Sync {busy} {revision} {run} {call} unverified={overview?.unverified ?? 0} />
+      {:else if view.page === 'schedules'}
+        <Schedules {revision} {run} {call} />
       {:else if view.page === 'events'}
         {#key view.category}<Events {client} category={view.category} {classes} {busy} {revision} {call} {act} onOpen={(e) => (view = { page: 'event', eventId: e.eventId, ...(category ? { category } : {}) })} />{/key}
       {:else if view.page === 'event'}

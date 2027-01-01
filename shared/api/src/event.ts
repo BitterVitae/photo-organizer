@@ -22,3 +22,6 @@ export const describeUnsure = (count: number): string | null => count === 0 ? nu
   : `직접 확인할 사건 ${formatCount(count)}개는 앨범에 넣지 않았습니다. 사건 화면에서 확정한 뒤 다시 동기화하세요.`;
 export const ALBUMS_ONLY_ADDED = '앨범만 더합니다. 사진과 기존 앨범은 지우거나 바꾸지 않습니다. iCloud 를 쓰면 다른 기기에도 보입니다.';
 export const describeStaleAlbums = (n: number): string => `분류를 고치기 전에 만든 앨범 ${formatCount(n)}개에는 옛 구성이 그대로 남습니다.`;
+/** 예약으로 읽고 분류만 했을 때의 결과. 알림에도 나오므로 장소와 이름은 넣지 않는다. */
+export const describeChecked = (added: number, sure: number, unsure: number): string =>
+  `새 사진 ${formatCount(added)}장을 읽고 분류했습니다. 자동 분류 후보 ${formatCount(sure)}개, 직접 확인할 사건 ${formatCount(unsure)}개가 있습니다.`;
