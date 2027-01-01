@@ -1,0 +1,36 @@
+import type { Theme } from '@photo-organizer/foundation';
+
+export type PlanStatus = 'proposed' | 'approved' | 'done' | 'cancelled';
+/** 같은 이유로 실패한 것끼리 묶은 개수 */
+export type FailureReason = { message: string; count: number };
+export type PlanSummary = {
+  planId: number; status: PlanStatus; createdAt: string; total: number;
+  copyCount: number; exportCount: number; addCount: number; removeCount: number; bytes: number; done: number; failed: number;
+  /** 많은 순서로 몇 개만 준다. */
+  failures: FailureReason[];
+};
+export type StatusGroup = { name: string; rows: { label: string; count: number }[] };
+export type Overview = { total: number; saved: number; cloudOnly: number; /** Mac 에 있는데 내용을 확인하지 못해 계획에서 빠지는 사진 */ unverified: number; lastCollectedAt: string | null; groups: StatusGroup[] };
+export type AlbumInfo = { path: string; count: number };
+export type PhotoItem = {
+  id: string; /** 사건 배정 이유. 배정 전이면 null */ reason: string | null; theme: Theme | null; capturedLocal: string | null; place: string | null;
+  isVideo: boolean; isScreenshot: boolean; cloudOnly: boolean; saved: boolean;
+};
+export type PhotoPage = { total: number; items: PhotoItem[] };
+export type JobState = {
+  kind: 'idle' | 'collect' | 'analyze' | 'albums' | 'confirm' | 'sync';
+  done: number; total: number; failed: number;
+  /** 마지막으로 끝난 작업의 결과. 성공이면 안내, 실패면 이유 */
+  last: { ok: boolean; message: string } | null;
+};
+export type EventStatus = 'candidate' | 'confirmed' | 'held';
+export type EventInfo = {
+  eventId: string; title: string; category: string; categoryName: string; startDate: string | null; endDate: string | null;
+  place: string | null; confidence: number; status: EventStatus; edited: boolean; count: number;
+  evidence: string[]; warnings: string[]; /** 목록에 보여 줄 대표 사진 */ cover: string[];
+};
+export type CategoryInfo = { code: string; name: string; events: number; photos: number };
+export type ThemeInfo = { theme: Theme; photos: number };
+export type AlbumCount = { albums: number; photos: number };
+export type Classification = { categories: CategoryInfo[]; themes: ThemeInfo[]; unassigned: number; /** 확정했지만 사진 앱에 아직 없는 앨범 */ newAlbums: AlbumCount; analyzedAt: string | null };
+export type Reply<T> = { ok: true; value: T } | { ok: false; message: string };

@@ -1,0 +1,9 @@
+{
+  "name": "@photo-organizer/library",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "사진 보관함 읽기, EXIF, 해시, 썸네일",
+  "exports": { ".": "./src/index.ts", "./testing": "./src/testing.ts" },
+  "dependencies": { "@photo-organizer/foundation": "workspace:*", "@photo-organizer/api": "workspace:*", "exiftool-vendored": "^39.6.0" }
+}

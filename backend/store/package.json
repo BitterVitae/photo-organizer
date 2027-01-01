@@ -1,0 +1,9 @@
+{
+  "name": "@photo-organizer/store",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "SQLite 저장소와 동기화 계획",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@photo-organizer/foundation": "workspace:*", "@photo-organizer/api": "workspace:*", "@photo-organizer/library": "workspace:*" }
+}

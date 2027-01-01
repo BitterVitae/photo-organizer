@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Edit(~/Pictures/Photos Library.photoslibrary/**)",
+      "Bash(pnpm cli plan-approve:*)",
+      "Bash(npm run cli -- plan-approve:*)",
+      "Bash(pnpm cli sync:*)",
+      "Bash(npm run cli -- sync:*)",
+      "Bash(pnpm cli albums:*)",
+      "Bash(npm run cli -- albums:*)"
+    ]
+  }
+}

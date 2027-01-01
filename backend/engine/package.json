@@ -1,0 +1,9 @@
+{
+  "name": "@photo-organizer/engine",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "수집과 동기화 실행",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@photo-organizer/foundation": "workspace:*", "@photo-organizer/api": "workspace:*", "@photo-organizer/library": "workspace:*", "@photo-organizer/store": "workspace:*" }
+}

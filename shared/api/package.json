@@ -1,0 +1,9 @@
+{
+  "name": "@photo-organizer/api",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "명령 표, 인자 검증, 주고받는 타입",
+  "exports": { ".": "./src/index.ts", "./commands": "./src/commands.ts", "./plan": "./src/plan.ts", "./event": "./src/event.ts" },
+  "dependencies": { "@photo-organizer/foundation": "workspace:*", "zod": "^4.6.7" }
+}

@@ -1,0 +1,23 @@
+import { CONFIDENCE_BANDS, LIMITS } from '@photo-organizer/foundation';
+import { formatCount } from './plan.ts';
+import type { AlbumCount, EventInfo, EventStatus } from './types.ts';
+
+/** 사건을 보여 주는 말과 기준. 모든 화면이 이것을 쓴다. */
+export const EVENT_STATUS_LABELS: Record<EventStatus, string> = { candidate: '확인 전', confirmed: '확정', held: '보류' };
+export const bandOf = (confidence: number): string => CONFIDENCE_BANDS.find((b) => confidence >= b.min)!.label;
+/** 한꺼번에 확정해도 되는 사건. 경고가 있거나 직접 고친 것은 하나씩 확인한다. */
+export const isSureEvent = (e: EventInfo): boolean => e.status === 'candidate' && !e.edited && e.confidence >= CONFIDENCE_BANDS[0].min && e.warnings.length === 0;
+export const describeDates = (e: EventInfo): string => [e.startDate, e.endDate !== e.startDate && e.endDate].filter(Boolean).join(' ~ ') || '날짜 없음';
+export const describeAlbums = (c: AlbumCount): string => `앨범 ${formatCount(c.albums)}개에 사진 ${formatCount(c.photos)}장 넣기`;
+export const describeConfirming = (events: EventInfo[]): string =>
+  `자동 분류 후보 ${formatCount(events.length)}개 확정: ${events.map((e) => `${e.title}(${describeDates(e)})`).join(', ')}`;
+export const describeLater = (count: number): string | null => count === 0 ? null
+  : `자동 분류 후보 ${formatCount(count)}개가 더 있습니다. 다시 동기화하면 이어서 묻습니다.`;
+export const describeChanged = (count: number): string | null => count === 0 ? null : `승인하는 동안 바뀐 사건 ${formatCount(count)}개는 확정하지 않았습니다.`;
+/** 사용자가 만든 앨범이라 넣지 않은 경로 */
+export const describeBlocked = (paths: string[]): string | null => paths.length === 0 ? null
+  : `이 프로그램이 만들지 않은 같은 이름의 앨범이 있어 건드리지 않았습니다: ${paths.slice(0, LIMITS.failureReasons).join(', ')}${paths.length > LIMITS.failureReasons ? ` 외 ${formatCount(paths.length - LIMITS.failureReasons)}개` : ''}`;
+export const describeUnsure = (count: number): string | null => count === 0 ? null
+  : `직접 확인할 사건 ${formatCount(count)}개는 앨범에 넣지 않았습니다. 사건 화면에서 확정한 뒤 다시 동기화하세요.`;
+export const ALBUMS_ONLY_ADDED = '앨범만 더합니다. 사진과 기존 앨범은 지우거나 바꾸지 않습니다. iCloud 를 쓰면 다른 기기에도 보입니다.';
+export const describeStaleAlbums = (n: number): string => `분류를 고치기 전에 만든 앨범 ${formatCount(n)}개에는 옛 구성이 그대로 남습니다.`;

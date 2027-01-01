@@ -1,0 +1,9 @@
+packages:
+  - 'shared/*'
+  - 'backend/*'
+  - 'frontend/*'
+
+# 설치 스크립트를 허용할 패키지. 그 외에는 실행하지 않는다.
+onlyBuiltDependencies:
+  - electron
+  - esbuild

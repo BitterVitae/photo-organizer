@@ -1,0 +1,14 @@
+{
+  "name": "@photo-organizer/ui",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "화면(Svelte 5). 웹과 Electron 이 같이 쓰고 전송은 PhotoClient 로 주입받는다",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "build": "vite build", "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings" },
+  "dependencies": { "@photo-organizer/foundation": "workspace:*", "@photo-organizer/api": "workspace:*" },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.3.1", "@tailwindcss/vite": "^4.1.0", "svelte": "5.57.3",
+    "svelte-check": "4.7.8", "tailwindcss": "^4.1.0", "vite": "^8.3.7"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "@photo-organizer/foundation",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "상수와 기본값",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {  }
+}

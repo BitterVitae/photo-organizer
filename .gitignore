@@ -1,0 +1,12 @@
+node_modules/
+*.log
+.DS_Store
+.env*
+*.local.json
+# 개인 사진·DB 는 저장소 밖(데이터 폴더)에 둔다. 실수 방지용.
+*.db
+*.db-*
+*.sqlite*
+/data/
+dist/
+out/

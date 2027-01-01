@@ -1,0 +1,15 @@
+{
+  "name": "@photo-organizer/desktop",
+  "productName": "Photo Organizer",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Electron 껍데기. 기능은 host, 화면은 ui 를 쓴다",
+  "main": "./out/main/index.js",
+  "scripts": { "build": "electron-vite build", "start": "electron-vite preview" },
+  "dependencies": { "@photo-organizer/foundation": "workspace:*", "@photo-organizer/api": "workspace:*", "@photo-organizer/engine": "workspace:*", "@photo-organizer/host": "workspace:*", "@photo-organizer/ui": "workspace:*", "exiftool-vendored": "^39.6.0" },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.3.1", "@tailwindcss/vite": "^4.1.0", "electron": "44.10.1",
+    "electron-vite": "6.0.0", "svelte": "5.57.3", "tailwindcss": "^4.1.0", "vite": "^8.3.7"
+  }
+}

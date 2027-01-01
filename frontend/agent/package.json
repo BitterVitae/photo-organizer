@@ -1,0 +1,9 @@
+{
+  "name": "@photo-organizer/agent",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "CLI 와 웹 서버",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@photo-organizer/foundation": "workspace:*", "@photo-organizer/api": "workspace:*", "@photo-organizer/engine": "workspace:*", "@photo-organizer/host": "workspace:*" }
+}

@@ -1,0 +1,85 @@
+/** 모든 기본값·이름·한계값은 이 파일 한 곳에서만 정의한다. */
+export const ENV = { dataDir: 'PHOTO_ORGANIZER_DATA_DIR', library: 'PHOTO_ORGANIZER_LIBRARY', port: 'PHOTO_ORGANIZER_PORT' } as const;
+
+export const APP_NAME = 'Photo Organizer';
+
+export const PATHS = {
+  dataDir: 'Pictures/PhotoOrganizer',
+  library: 'Pictures/Photos Library.photoslibrary',
+  databaseDir: 'Database',
+  lockFile: 'job-lock.db',
+  tokenFile: 'gateway.token',
+  databaseFile: 'photo_organizer.db',
+  snapshotPrefix: 'photos-snapshot-',
+  originalsDir: 'Originals',
+  albumsDir: 'Albums',
+  stagingDir: '.staging',
+  unknownDateDir: 'unknown-date',
+} as const;
+
+export const LIBRARY = {
+  mainDb: 'database/Photos.sqlite',
+  searchDb: 'database/search/psi.sqlite',
+  sidecars: ['', '-wal', '-shm'],
+  originals: 'originals',
+  /** 사진 앱이 만들어 둔 작은 이미지. iCloud 에만 있는 사진도 있다. */
+  thumbnails: [['resources/derivatives/masters', '_4_5005_c.jpeg'], ['resources/derivatives', '_1_105_c.jpeg']],
+  /** Core Data 기준 시각(2001-01-01)과 Unix 기준 시각의 차이(초) */
+  epochOffsetSeconds: 978_307_200,
+  kindVideo: 1,
+  subtypeLivePhoto: 2,
+  subtypeScreenshot: 10,
+  livePairSuffix: '_3.mov', livePairExt: '.mov',
+  cameraBundleId: 'com.apple.camera',
+  albumKind: 2,
+  folderKind: 4000,
+  /** 사진 앱의 '나의 앨범' 맨 위를 뜻하는 숨은 폴더 */
+  rootFolderKind: 3999,
+  /** 관리 폴더와 구조를 맞출 사진 앱의 맨 위 폴더. 이름이 연도인 것만 본다. */
+  yearFolder: /^\d{4}$/,
+} as const;
+
+/** 사진 앱 검색 색인의 분류 번호. 공개 문서가 없어 macOS 15 에서 직접 확인한 값이다. */
+export const LABEL_CATEGORIES = {
+  poi: [1, 4], county: [7], area: [9], province: [10], country: [12],
+  scene: [1500], activity: [1600], venue: [1700, 1701], document: [2800],
+} as const;
+
+export const LIMITS = {
+  exifBatch: 200, hashConcurrency: 4,
+  exifOutputBytes: 64 * 1024 * 1024,
+  photosPerPage: 120,
+  failureReasons: 5,
+  /** 승인 창 하나에서 확정할 사건 수. 이름을 모두 보여 줄 수 있는 만큼만 확정하고 나머지는 다음에 묻는다. */
+  approvalTitles: 20,
+  eventTitle: 80, categoryName: 30, selection: 5000,
+  /** 사진 selection 장의 ID 가 한 요청에 들어가는 크기 */
+  requestBytes: 320 * 1024,
+  busyTimeoutMs: 5000,
+  /** EXIF 와 보관함 시각이 이보다 벌어지면 충돌로 본다. */
+  dateConflictMs: 2 * 60 * 1000,
+} as const;
+
+export const SYNC = {
+  /** 승인할 때 사용자가 직접 입력하거나 누르는 말 */
+  approvalDialogSeconds: 300,
+  approvalWord: '승인', typedAheadMs: 100,
+  exportTimeoutSeconds: 1800, albumTimeoutSeconds: 600, albumBatch: 100,
+  /** 사진 앱이 새 앨범을 보관함에 저장할 때까지 다시 읽어 보는 횟수와 간격 */
+  albumSettleTries: 15, albumSettleMs: 2000,
+  /** 연달아 이만큼 실패하면 권한·네트워크 문제로 보고 멈춘다. */
+  maxConsecutiveFailures: 5,
+  /** 다운로드 후에도 남겨 둘 디스크 여유 */
+  reserveBytes: 10 * 1024 ** 3,
+  progressEvery: 50,
+} as const;
+
+export const GATEWAY = {
+  host: '127.0.0.1', port: 47318, tokenBytes: 32, tokenParam: 'token', callPath: '/api/call', thumbnailPath: '/api/thumbnail/',
+} as const;
+
+export const UI = { jobPollMs: 1000, minWidth: 900, minHeight: 600, width: 1280, height: 820, storageToken: 'photo-organizer-token' } as const;
+
+export const IPC = { call: 'photo:call', thumbnail: 'photo:thumbnail', bridge: 'photoOrganizer' } as const;
+
+export const DATE_CONFIDENCE = { agreed: 1, video: 0.9, libraryOnly: 0.7, conflict: 0.5, unknown: 0 } as const;

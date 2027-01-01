@@ -1,0 +1,18 @@
+{
+  "name": "photo-organizer",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.18.0",
+  "engines": { "node": ">=23.6" },
+  "scripts": {
+    "cli": "node --disable-warning=ExperimentalWarning frontend/agent/src/cli.ts",
+    "web": "pnpm --filter @photo-organizer/ui build && pnpm -s cli web",
+    "desktop": "pnpm --filter @photo-organizer/desktop build && pnpm --filter @photo-organizer/desktop start",
+    "check:boundaries": "node scripts/check-boundaries.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --disable-warning=ExperimentalWarning --test \"{shared,backend,frontend}/*/src/**/*.test.ts\"",
+    "verify": "node scripts/verify.mjs"
+  },
+  "devDependencies": { "@types/node": "^24.0.0", "typescript": "^5.9.0" }
+}

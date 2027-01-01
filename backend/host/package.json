@@ -1,0 +1,9 @@
+{
+  "name": "@photo-organizer/host",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "명령 처리기, 승인 창, 웹 게이트웨이",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@photo-organizer/foundation": "workspace:*", "@photo-organizer/api": "workspace:*", "@photo-organizer/library": "workspace:*", "@photo-organizer/store": "workspace:*", "@photo-organizer/engine": "workspace:*" }
+}
