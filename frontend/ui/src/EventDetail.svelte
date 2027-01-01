@@ -3,6 +3,7 @@
   import type { PhotoClient } from '@photo-organizer/api/commands';
   import { bandOf, describeDates, EVENT_STATUS_LABELS } from '@photo-organizer/api/event';
   import { untrack } from 'svelte';
+  import Icon from './Icon.svelte';
   import Photos from './Photos.svelte';
   import type { Call } from './types.ts';
   let { client, eventId, classes, busy, revision, call, act, onBack, onError }: {
@@ -25,9 +26,9 @@
   const status = (s: EventInfo['status']) => act('setEventStatus', { eventIds: [eventId], status: s });
 </script>
 
-<button class="btn mb-3" onclick={onBack}>← 목록</button>
+<button class="btn mb-3" onclick={onBack}><Icon name="back" />목록</button>
 {#if event}
-  <section class="card mb-4 text-sm">
+  <section class="card mb-4 text-body">
     <div class="mb-2 flex flex-wrap items-center gap-2">
       <input class="field min-w-64 flex-1 font-medium" aria-label="사건 이름" bind:value={title} />
       <button class="btn" disabled={busy || !title.trim() || title === event.title} onclick={() => act('editEvent', { eventId, title })}>이름 저장</button>
@@ -40,9 +41,9 @@
     </div>
     <p>{describeDates(event)} · {event.count.toLocaleString()}장 · {EVENT_STATUS_LABELS[event.status]} · 신뢰도 {Math.round(event.confidence * 100)}% ({bandOf(event.confidence)})</p>
     {#each event.evidence as e (e)}<p class="muted">{e}</p>{/each}
-    {#each event.warnings as w (w)}<p class="text-red-600 dark:text-red-400">{w}</p>{/each}
+    {#each event.warnings as w (w)}<p class="text-bad">{w}</p>{/each}
   </section>
-  <div class="sticky -top-5 z-10 mb-4 flex min-h-12 flex-wrap items-center gap-2 bg-neutral-50 py-2 text-sm dark:bg-neutral-950">
+  <div class="sticky -top-5 z-10 mb-4 flex min-h-12 flex-wrap items-center gap-2 bg-canvas py-2">
     {#if selected.length}
       <span>{selected.length.toLocaleString()}장 고름</span>
       <button class="btn" disabled={busy || selected.length >= event.count} onclick={() => act('splitEvent', { eventId, photoIds: selected })}>새 사건으로 나누기</button>

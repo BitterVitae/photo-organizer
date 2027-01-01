@@ -7,4 +7,4 @@ const client = (window as unknown as Record<string, PhotoClient>)[IPC.bridge]!;
 mountApp(document.getElementById('app')!, {
   call: (name, args) => client.call(name, JSON.parse(JSON.stringify(args))),
   thumbnail: (id) => client.thumbnail(id),
-});
+}, { trafficLights: true });

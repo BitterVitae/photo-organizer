@@ -2,6 +2,9 @@
 export const ENV = { dataDir: 'PHOTO_ORGANIZER_DATA_DIR', library: 'PHOTO_ORGANIZER_LIBRARY', port: 'PHOTO_ORGANIZER_PORT' } as const;
 
 export const APP_NAME = 'Photo Organizer';
+export const APP_ID = 'com.bittervitae.photo-organizer';
+/** 로그인할 때 창 없이 시작하라는 실행 인자 */
+export const BACKGROUND_ARG = '--background';
 
 export const PATHS = {
   dataDir: 'Pictures/PhotoOrganizer',
@@ -78,7 +81,7 @@ export const GATEWAY = {
   host: '127.0.0.1', port: 47318, tokenBytes: 32, tokenParam: 'token', callPath: '/api/call', thumbnailPath: '/api/thumbnail/',
 } as const;
 
-export const UI = { jobPollMs: 1000, minWidth: 900, minHeight: 600, width: 1280, height: 820, storageToken: 'photo-organizer-token' } as const;
+export const UI = { jobPollMs: 1000, minWidth: 900, minHeight: 600, width: 1280, height: 820, background: '#1b1c1e', trafficLights: { x: 16, y: 19 }, storageToken: 'photo-organizer-token' } as const;
 
 export const IPC = { call: 'photo:call', thumbnail: 'photo:thumbnail', bridge: 'photoOrganizer' } as const;
 

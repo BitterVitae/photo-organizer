@@ -1,0 +1,86 @@
+// Photo Organizer.app 을 만들어 /Applications 에 설치한다.
+//   pnpm install:mac                설치(시작프로그램 등록은 지금 상태 그대로)
+//   pnpm install:mac --login-item   로그인할 때 창 없이 시작하게 등록
+//   pnpm install:mac --uninstall    앱과 등록을 지운다. 사진·DB(~/Pictures/PhotoOrganizer)는 그대로 둔다
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { packager } from '@electron/packager';
+import { APP_ID, APP_NAME, BACKGROUND_ARG } from '../shared/foundation/src/defaults.ts';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..'), desktop = join(root, 'frontend/desktop');
+const target = `/Applications/${APP_NAME}.app`, agent = join(homedir(), 'Library/LaunchAgents', `${APP_ID}.plist`);
+const domain = `gui/${process.getuid!()}`;
+const LSREGISTER = '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister';
+const run = (command: string, args: string[], cwd = root) => execFileSync(command, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const quiet = (command: string, args: string[]) => { try { return run(command, args).trim(); } catch { return ''; } };
+
+const args = process.argv.slice(2), unknown = args.find((a) => !['--login-item', '--uninstall'].includes(a));
+if (unknown) throw new Error(`모르는 옵션입니다: ${unknown}`);
+if (process.platform !== 'darwin') throw new Error('macOS 에서만 설치할 수 있습니다.');
+// 사진을 옮기는 중일 수 있어 강제로 끄지 않는다.
+if (quiet('pgrep', ['-f', `${target}/Contents/MacOS/`])) throw new Error(`${APP_NAME} 가 실행 중입니다. ⌘Q 로 끝낸 뒤 다시 실행하세요.`);
+if (existsSync(target) && quiet('defaults', ['read', `${target}/Contents/Info`, 'CFBundleIdentifier']) !== APP_ID) throw new Error(`${target} 은(는) 이 프로그램이 설치한 앱이 아니어서 건드리지 않습니다.`);
+
+const registered = existsSync(agent);
+if (registered) quiet('launchctl', ['bootout', `${domain}/${APP_ID}`]);
+if (args.includes('--uninstall')) {
+  rmSync(agent, { force: true }); rmSync(target, { recursive: true, force: true });
+  console.log('앱과 시작프로그램 등록을 지웠습니다. 사진과 DB 는 그대로 있습니다.');
+} else await install();
+
+async function install(): Promise<void> {
+  const temp = mkdtempSync(join(tmpdir(), 'photo-organizer-app-'));
+  try {
+    console.log('앱을 만드는 중입니다.');
+    run('pnpm', ['-s', '--filter', '@photo-organizer/desktop', 'build']);
+    const { version } = JSON.parse(readFileSync(join(desktop, 'package.json'), 'utf8')) as { version: string };
+    const app = join(temp, 'app');
+    mkdirSync(app);
+    cpSync(join(desktop, 'out'), join(app, 'out'), { recursive: true });
+    writeFileSync(join(app, 'package.json'), JSON.stringify({ name: 'photo-organizer', productName: APP_NAME, version, type: 'module', main: './out/main/index.js' }));
+    // 묶이지 않는 패키지는 exiftool 뿐이다. pnpm 은 그 의존성을 같은 node_modules 에 링크로 둔다.
+    const modules = dirname(realpathSync(join(desktop, 'node_modules/exiftool-vendored')));
+    cpSync(modules, join(app, 'node_modules'), { recursive: true, dereference: true });
+    const electron = JSON.parse(readFileSync(join(desktop, 'node_modules/electron/package.json'), 'utf8')) as { version: string };
+    const [out] = await packager({
+      dir: app, out: join(temp, 'out'), name: APP_NAME, appBundleId: APP_ID, appVersion: version, electronVersion: electron.version,
+      platform: 'darwin', arch: process.arch === 'arm64' ? 'arm64' : 'x64', icon: join(desktop, 'build/icon.icns'), asar: false, prune: false, quiet: true,
+      extendInfo: {
+        NSPhotoLibraryUsageDescription: '사진을 날짜와 장소로 분류하려고 보관함을 읽습니다.',
+        NSAppleEventsUsageDescription: '승인한 앨범을 사진 앱에 만들고 iCloud 원본을 받습니다.',
+      },
+    });
+    const made = join(out!, `${APP_NAME}.app`);
+    // Apple Silicon 은 서명이 없으면 실행되지 않는다. 이 Mac 에서만 쓰므로 인증서 없는 서명으로 충분하다.
+    run('codesign', ['--force', '--deep', '--sign', '-', made]);
+    run('codesign', ['--verify', '--deep', made]);
+    rmSync(target, { recursive: true, force: true });
+    run('ditto', [made, target]);
+    quiet(LSREGISTER, ['-f', target]);
+    console.log(`설치했습니다: ${target} (${version})`);
+  } finally { rmSync(temp, { recursive: true, force: true }); }
+  if (registered || args.includes('--login-item')) register();
+}
+
+function register(): void {
+  mkdirSync(dirname(agent), { recursive: true });
+  writeFileSync(agent, `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>${APP_ID}</string>
+  <key>AssociatedBundleIdentifiers</key><array><string>${APP_ID}</string></array>
+  <key>ProgramArguments</key><array><string>${target}/Contents/MacOS/${APP_NAME}</string><string>${BACKGROUND_ARG}</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><false/>
+  <key>ProcessType</key><string>Interactive</string>
+</dict>
+</plist>
+`);
+  run('plutil', ['-lint', '-s', agent]);
+  run('launchctl', ['bootstrap', domain, agent]);
+  console.log('시작프로그램에 등록했습니다. 로그인하면 창 없이 시작하고, Dock 아이콘을 누르면 창이 열립니다.');
+}

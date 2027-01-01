@@ -16,4 +16,4 @@
   }
 </script>
 
-<div use:lazy class="aspect-square bg-neutral-200 dark:bg-neutral-800">{#if url}<img class="h-full w-full object-cover" src={url} {alt} />{/if}</div>
+<div use:lazy class="aspect-square bg-raised">{#if url}<img class="h-full w-full object-cover" src={url} {alt} />{/if}</div>

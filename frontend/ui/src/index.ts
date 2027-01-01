@@ -4,4 +4,4 @@ import './app.css';
 import App from './App.svelte';
 
 export { HttpClient } from './http-client.ts';
-export function mountApp(target: HTMLElement, client: PhotoClient): void { mount(App, { target, props: { client } }); }
+export function mountApp(target: HTMLElement, client: PhotoClient, options: { trafficLights?: boolean } = {}): void { mount(App, { target, props: { client, ...options } }); }

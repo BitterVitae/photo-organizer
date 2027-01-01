@@ -1,14 +1,54 @@
 @import 'tailwindcss';
+/* 앱에 넣어 배포하는 글꼴. 외부 CDN 은 CSP 로 막혀 있다. */
+@import 'pretendard/dist/web/variable/pretendardvariable.css';
 /* 빌드 시작 폴더가 web/ 과 Electron renderer 로 달라서 화면 파일 위치를 직접 알려 준다. */
 @source './**/*.svelte';
 
-:root { color-scheme: light dark; }
-body { margin: 0; font-family: Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif; }
+/* 색과 글자 크기는 Atelier 와 같다. 화면에서는 bg-surface, text-muted 처럼 토큰 이름으로만 쓴다.
+   깊이는 그림자 없이 canvas → surface → raised 면 색과 1px 선으로만 나타내고, accent 는 선택·포커스·주요 버튼에만 쓴다. */
+@theme {
+  --color-canvas: var(--canvas); --color-surface: var(--surface); --color-raised: var(--raised);
+  --color-hover: var(--hover); --color-selected: var(--selected);
+  --color-line: var(--line); --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink); --color-muted: var(--muted); --color-faint: var(--faint);
+  --color-accent: var(--accent); --color-accent-hover: var(--accent-hover); --color-accent-ink: var(--accent-ink); --color-focus: var(--accent-hover);
+  --color-ok: var(--ok); --color-warn: var(--warn); --color-bad: var(--bad);
+  --font-sans: 'Pretendard Variable', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif;
+  --text-caption: 11px; --text-caption--line-height: 16px;
+  --text-small: 12px; --text-small--line-height: 16px;
+  --text-body: 13px; --text-body--line-height: 20px;
+  --text-title: 15px; --text-title--line-height: 22px; --text-title--letter-spacing: -0.02em;
+}
+:root {
+  color-scheme: dark;
+  --canvas: #1b1c1e; --surface: #242528; --raised: #2e2f33; --hover: #33353a; --selected: #3a3c42; --line: #37393e; --line-strong: #50535a;
+  --ink: #e8e9eb; --muted: #adb0b6; --faint: #82868e; --accent: #5b9cf6; --accent-hover: #77aef8; --accent-ink: #0a1426;
+  --ok: #5fbf8f; --warn: #e0b354; --bad: #e06c6c;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --canvas: #fbfbfc; --surface: #f0f1f3; --raised: #ffffff; --hover: #e5e7ea; --selected: #dadde2; --line: #d5d8dd; --line-strong: #b6bbc4;
+    --ink: #1d1f23; --muted: #545963; --faint: #767c87; --accent: #1f63d6; --accent-hover: #1a55b8; --accent-ink: #ffffff;
+    --ok: #2a7f54; --warn: #8a6410; --bad: #b83c3c;
+  }
+}
+html, body, #app { height: 100%; margin: 0; }
+body {
+  background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: var(--text-body); line-height: var(--text-body--line-height);
+  letter-spacing: -0.01em; word-break: keep-all; overflow-wrap: break-word; -webkit-font-smoothing: antialiased;
+}
+/* macOS 창: 제목 막대로 창을 끈다. 버튼은 끌기 영역에서 뺀다. */
+.drag { -webkit-app-region: drag; user-select: none; }
+.drag button { -webkit-app-region: no-drag; }
+:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
 @layer components {
-  .btn { @apply cursor-pointer rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100 disabled:cursor-default disabled:opacity-40 dark:border-neutral-700 dark:hover:bg-neutral-800; }
-  .btn-primary { @apply border-blue-600 bg-blue-600 text-white hover:bg-blue-700 dark:border-blue-600 dark:hover:bg-blue-700; }
-  .field { @apply rounded-md border border-neutral-300 bg-transparent px-2 py-1 text-sm dark:border-neutral-700 dark:bg-neutral-900; }
-  .card { @apply rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900; }
-  .muted { @apply text-neutral-500 dark:text-neutral-400; }
+  .btn { @apply inline-flex min-h-7 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-line bg-raised px-3 py-1 text-body text-ink transition-colors hover:border-line-strong hover:bg-hover disabled:cursor-default disabled:opacity-50; }
+  .btn-primary { @apply border-accent bg-accent font-medium text-accent-ink hover:border-accent-hover hover:bg-accent-hover disabled:hover:border-accent disabled:hover:bg-accent; }
+  .field { @apply min-h-7 rounded-md border border-line bg-canvas px-2 py-1 text-body text-ink hover:border-line-strong; }
+  .card { @apply rounded-xl border border-line bg-surface p-4; }
+  .muted { @apply text-muted; }
+  .heading { @apply text-title font-semibold; }
 }

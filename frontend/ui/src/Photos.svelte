@@ -29,17 +29,17 @@
   const days = $derived(Object.entries(Object.groupBy(items, (i) => i.capturedLocal?.slice(0, 10) ?? '날짜 없음')));
 </script>
 
-<h2 class="mb-4 text-lg font-semibold">{title} <span class="muted text-sm font-normal">{total?.toLocaleString() ?? ''}</span></h2>
+<h2 class="mb-4 heading">{title} <span class="muted text-body font-normal">{total?.toLocaleString() ?? ''}</span></h2>
 {#each days as [day, photos] (day)}
   <section class="mb-5">
-    <h3 class="mb-2 text-sm font-medium">{day}{#if selected}<button class="muted ml-2 cursor-pointer text-xs underline" onclick={() => toggleDay((photos ?? []).map((p) => p.id))}>이 날짜 고르기</button>{/if}</h3>
+    <h3 class="mb-2 text-body font-medium">{day}{#if selected}<button class="muted ml-2 cursor-pointer text-caption underline" onclick={() => toggleDay((photos ?? []).map((p) => p.id))}>이 날짜 고르기</button>{/if}</h3>
     <div class="grid grid-cols-[repeat(auto-fill,minmax(130px,1fr))] gap-2">
       {#each photos ?? [] as photo (photo.id)}
-        {#if selected}<button class="cursor-pointer rounded-md {selected.includes(photo.id) ? 'outline-3 outline-blue-600' : ''}" aria-pressed={selected.includes(photo.id)} onclick={() => toggle(photo.id)}><Thumbnail {client} {photo} /></button>
+        {#if selected}<button class="cursor-pointer rounded-md {selected.includes(photo.id) ? 'outline-3 outline-accent' : ''}" aria-pressed={selected.includes(photo.id)} onclick={() => toggle(photo.id)}><Thumbnail {client} {photo} /></button>
         {:else}<Thumbnail {client} {photo} />{/if}
       {/each}
     </div>
   </section>
 {/each}
-{#if total === 0}<p class="muted text-sm">사진이 없습니다.</p>{/if}
+{#if total === 0}<p class="muted text-body">사진이 없습니다.</p>{/if}
 {#if total !== null && offset < total}<button class="btn" disabled={loading} onclick={more}>더 보기</button>{/if}

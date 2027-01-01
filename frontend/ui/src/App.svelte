@@ -4,13 +4,17 @@
   import { SYNC_NEW_LABEL } from '@photo-organizer/api/plan';
   import { APP_NAME, THEMES, UI } from '@photo-organizer/foundation';
   import { onMount } from 'svelte';
+  import BrandMark from './BrandMark.svelte';
   import Dashboard from './Dashboard.svelte';
   import EventDetail from './EventDetail.svelte';
   import Events from './Events.svelte';
+  import Icon, { type IconName } from './Icon.svelte';
   import Photos from './Photos.svelte';
+  import StatusBar from './StatusBar.svelte';
   import Sync from './Sync.svelte';
 
-  let { client }: { client: PhotoClient } = $props();
+  /** trafficLights: 제목 막대 왼쪽에 macOS 창 버튼 자리를 비운다(Electron). */
+  let { client, trafficLights = false }: { client: PhotoClient; trafficLights?: boolean } = $props();
   type View = { page: 'dashboard' } | { page: 'sync' } | { page: 'events'; category?: string } | { page: 'event'; eventId: string; category?: string } | { page: 'photos'; title: string; filter: PhotoFilter };
 
   let view = $state<View>({ page: 'dashboard' });
@@ -63,64 +67,73 @@
   });
 
   const busy = $derived(job !== null && job.kind !== 'idle');
-  const JOB = { collect: '보관함 읽는 중', analyze: '사건으로 묶는 중', albums: '사진 앱에 앨범 만드는 중', confirm: 'Mac 확인 창에서 승인을 기다리는 중', sync: '동기화 중', idle: '' } as const;
   /** 'A/B/C' 경로를 바로 위 폴더별로 묶는다. */
   const groups = $derived(Object.entries(Object.groupBy(albums, (a) => a.path.split('/').slice(0, -1).join(' / '))));
   const show = (path: string) => path.split('/').at(-1)!.replaceAll(':', '/');
   const photosKey = $derived(view.page === 'photos' ? JSON.stringify(view.filter) : '');
   const category = $derived(view.page === 'events' || view.page === 'event' ? view.category : undefined);
-  const nav = 'block w-full cursor-pointer truncate rounded-md px-2 py-1 text-left text-sm hover:bg-neutral-200 dark:hover:bg-neutral-800';
-  const on = 'bg-neutral-200 font-medium dark:bg-neutral-800';
+  const title = $derived(view.page === 'dashboard' ? '현황' : view.page === 'sync' ? '동기화' : view.page === 'photos' ? view.title : classes?.categories.find((c) => c.code === category)?.name ?? '모든 사건');
+  const nav = 'relative flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-md px-3 text-left transition-colors';
+  const tone = (selected: boolean) => selected ? 'bg-selected font-semibold text-ink' : 'text-muted hover:bg-hover hover:text-ink';
 </script>
 
-{#snippet link(title: string, filter: PhotoFilter, count: number)}
-  <button class="{nav} flex justify-between gap-2 {photosKey === JSON.stringify(filter) ? on : ''}" onclick={() => (view = { page: 'photos', title, filter })}>
-    <span class="truncate">{title}</span><span class="muted">{count.toLocaleString()}</span>
+{#snippet item(text: string, selected: boolean, open: () => void, count?: number, icon?: IconName)}
+  <button class="{nav} {tone(selected)}" aria-current={selected ? 'page' : undefined} title={text} onclick={open}>
+    {#if selected}<span class="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-accent"></span>{/if}
+    {#if icon}<Icon name={icon} />{/if}
+    <span class="min-w-0 flex-1 truncate">{text}</span>
+    {#if count !== undefined}<span class="shrink-0 text-caption font-medium text-faint tabular-nums">{count.toLocaleString()}</span>{/if}
   </button>
 {/snippet}
+{#snippet link(text: string, filter: PhotoFilter, count: number)}
+  {@render item(text, photosKey === JSON.stringify(filter), () => (view = { page: 'photos', title: text, filter }), count)}
+{/snippet}
+{#snippet section(text: string)}<h2 class="mt-4 mb-1 px-3 font-semibold">{text}</h2>{/snippet}
 
-<div class="flex h-screen bg-neutral-50 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
-  <nav class="w-60 shrink-0 overflow-y-auto border-r border-neutral-200 p-3 dark:border-neutral-800" aria-label="메뉴">
-    <h1 class="mb-3 px-2 text-sm font-semibold">{APP_NAME}</h1>
-    <button class="btn btn-primary mb-3 w-full" disabled={busy || !job} onclick={() => run('syncNew', {})}>{SYNC_NEW_LABEL}</button>
-    <button class="{nav} {view.page === 'dashboard' ? on : ''}" onclick={() => (view = { page: 'dashboard' })}>현황</button>
-    <button class="{nav} {view.page === 'sync' ? on : ''}" onclick={() => (view = { page: 'sync' })}>동기화</button>
-    <button class="{nav} {view.page === 'photos' && photosKey === '{}' ? on : ''}" onclick={() => (view = { page: 'photos', title: '모든 사진', filter: {} })}>모든 사진</button>
-    <h2 class="muted mt-3 px-2 py-1 text-xs">사건</h2>
-    <button class="{nav} {view.page === 'events' && !view.category ? on : ''}" onclick={() => (view = { page: 'events' })}>모든 사건</button>
-    {#each classes?.categories.filter((c) => c.events) ?? [] as c (c.code)}
-      <button class="{nav} flex justify-between gap-2 {(view.page === 'events' || view.page === 'event') && view.category === c.code ? on : ''}" onclick={() => (view = { page: 'events', category: c.code })}>
-        <span class="truncate">{c.name}</span><span class="muted">{c.photos.toLocaleString()}</span>
-      </button>
-    {/each}
-    {#if classes?.unassigned}{@render link('사건에 넣지 않음', { unassigned: true }, classes.unassigned)}{/if}
-    {#if classes?.themes.length}
-      <h2 class="muted mt-3 px-2 py-1 text-xs">사진 내용</h2>
-      {#each classes.themes as t (t.theme)}{@render link(THEMES[t.theme], { theme: t.theme }, t.photos)}{/each}
-    {/if}
-    <h2 class="muted mt-3 px-2 py-1 text-xs">사진 앱 앨범</h2>
-    {#each groups as [name, items] (name)}
-      <details>
-        <summary class="muted cursor-pointer px-2 py-1 text-xs">{name}</summary>
-        {#each items ?? [] as a (a.path)}
-          {@render link(show(a.path), { album: a.path }, a.count)}
-        {/each}
-      </details>
-    {/each}
-  </nav>
-
-  <main class="flex min-w-0 flex-1 flex-col">
-    <div aria-live="polite">
-      {#if offline || error}<p class="bg-red-600 px-4 py-2 text-sm text-white">{offline || error}</p>{/if}
-      {#if busy && job}
-        <p class="bg-blue-600 px-4 py-2 text-sm text-white">{JOB[job.kind]}{job.total ? ` ${job.done + job.failed}/${job.total}` : ''}{job.failed ? ` (실패 ${job.failed})` : ''}</p>
-      {:else if job?.last}
-        <p class="border-b border-neutral-200 px-4 py-2 text-sm dark:border-neutral-800 {job.last.ok ? 'muted' : 'text-red-600 dark:text-red-400'}">{job.last.message}</p>
-      {/if}
+<div class="flex h-screen flex-col">
+  <header class="drag grid h-13 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 border-b border-line bg-surface pr-3 {trafficLights ? 'pl-20' : 'pl-4'}">
+    <div class="flex items-center gap-2.5"><BrandMark /><h1 class="heading whitespace-nowrap">{APP_NAME}</h1></div>
+    <p class="truncate font-medium">{title}</p>
+    <div class="flex justify-end">
+      <button class="grid size-8 cursor-pointer place-items-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink disabled:cursor-default disabled:opacity-50" aria-label="보관함 읽기" title="보관함 읽기" disabled={busy || !job} onclick={() => run('collect', {})}><Icon name="refresh" /></button>
     </div>
-    <div class="min-h-0 flex-1 overflow-y-auto p-5">
+  </header>
+
+  <div class="flex min-h-0 flex-1">
+    <nav class="w-65 shrink-0 overflow-y-auto border-r border-line bg-surface p-2" aria-label="메뉴">
+      <button class="btn btn-primary mb-2 min-h-8 w-full" disabled={busy || !job} onclick={() => run('syncNew', {})}><Icon name="sync" />{SYNC_NEW_LABEL}</button>
+      {@render item('현황', view.page === 'dashboard', () => (view = { page: 'dashboard' }), undefined, 'overview')}
+      {@render item('동기화', view.page === 'sync', () => (view = { page: 'sync' }), undefined, 'plans')}
+      {@render item('모든 사진', view.page === 'photos' && photosKey === '{}', () => (view = { page: 'photos', title: '모든 사진', filter: {} }), overview?.total, 'photo')}
+      {@render section('사건')}
+      {@render item('모든 사건', (view.page === 'events' || view.page === 'event') && !view.category, () => (view = { page: 'events' }), undefined, 'events')}
+      {#each classes?.categories.filter((c) => c.events) ?? [] as c (c.code)}
+        {@render item(c.name, (view.page === 'events' || view.page === 'event') && view.category === c.code, () => (view = { page: 'events', category: c.code }), c.photos)}
+      {/each}
+      {#if classes?.unassigned}{@render link('사건에 넣지 않음', { unassigned: true }, classes.unassigned)}{/if}
+      {#if classes?.themes.length}
+        {@render section('사진 내용')}
+        {#each classes.themes as t (t.theme)}{@render link(THEMES[t.theme], { theme: t.theme }, t.photos)}{/each}
+      {/if}
+      {#if groups.length}{@render section('사진 앱 앨범')}{/if}
+      {#each groups as [name, items] (name)}
+        <details class="group">
+          <summary class="{nav} list-none {tone(false)}"><span class="transition-transform group-open:rotate-90"><Icon name="chevron" /></span><span class="min-w-0 flex-1 truncate">{name}</span></summary>
+          <div class="pl-3">{#each items ?? [] as a (a.path)}{@render link(show(a.path), { album: a.path }, a.count)}{/each}</div>
+        </details>
+      {/each}
+    </nav>
+
+    <main class="flex min-w-0 flex-1 flex-col">
+      <div aria-live="polite">
+        {#if offline || error}<p class="flex items-center gap-2 border-b border-line bg-bad/15 px-5 py-2 text-bad"><Icon name="alert" />{offline || error}</p>{/if}
+        {#if !busy && job?.last}
+          <p class="border-b border-line px-5 py-2 {job.last.ok ? 'text-muted' : 'bg-bad/15 text-bad'}">{job.last.message}</p>
+        {/if}
+      </div>
+      <div class="min-h-0 flex-1 overflow-y-auto p-5">
       {#if view.page === 'dashboard'}
-        <Dashboard {overview} {busy} onCollect={() => run('collect', {})} />
+        <Dashboard {overview} />
       {:else if view.page === 'sync'}
         <Sync {busy} {revision} {run} {call} unverified={overview?.unverified ?? 0} />
       {:else if view.page === 'events'}
@@ -132,6 +145,8 @@
           <Photos {client} filter={view.filter} title={view.title} onError={(m) => (error = m)} />
         {/key}
       {/if}
-    </div>
-  </main>
+      </div>
+    </main>
+  </div>
+  <StatusBar {job} {overview} offline={offline !== ''} />
 </div>

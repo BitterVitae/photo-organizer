@@ -16,6 +16,8 @@ pnpm cli albums           # 확정한 사건을 사진 앱 앨범으로 더하�
 pnpm cli status           # 현황
 pnpm web                  # 브라우저에서 보기
 pnpm desktop              # Electron 앱으로 보기
+pnpm install:mac --login-item   # 앱을 /Applications 에 설치하고 로그인할 때 시작(--uninstall 로 지운다)
+pnpm icons                # build/icon.svg 를 고친 뒤 앱 아이콘 다시 만들기
 pnpm cli plan [개수]       # 동기화 계획 만들기. 아직 아무것도 받지 않는다
 pnpm cli plan-approve 1   # 내용 확인 후 '승인'을 입력하면 실행
 pnpm cli plan-run 1       # 이미 승인한 계획이 중단됐을 때 이어서
