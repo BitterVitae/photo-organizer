@@ -1,6 +1,8 @@
 import type { Theme } from '@photo-organizer/foundation';
-import type { ScheduleInfo, ScheduleRule } from './schedule.ts';
-import type { AlbumInfo, Classification, EventInfo, EventStatus, JobState, Overview, PhotoPage, PlanSummary, QuickSync, Reply } from './types.ts';
+import type { ProfileName, RunInfo, ScheduleInfo, Scheduler, ScheduleRule } from './schedule.ts';
+import type { ConditionHints, CustomStrategy, GroupingPreview, GroupingRule, LayoutRule } from './custom.ts';
+import type { StrategyChoice, StrategyOptions } from './strategy.ts';
+import type { AlbumInfo, Classification, EventInfo, EventStatus, JobState, LanguageSetting, LanguageState, Overview, PhotoPage, PlanSummary, QuickSync, Reply } from './types.ts';
 
 type PlanRef = { planId: number };
 /** 하나만 고른다. 아무것도 없으면 전체 */
@@ -38,6 +40,27 @@ export type Commands = {
   saveSchedule: { args: { scheduleId?: number | undefined; rule: ScheduleRule }; result: null };
   setScheduleOn: { args: { scheduleId: number; on: boolean }; result: null };
   deleteSchedule: { args: { scheduleId: number }; result: null };
+  /** 시각과 상관없이 지금 한 번 돌린다. 부른 곳의 승인 규칙을 따르므로 웹에서는 늘 묻는다. */
+  runSchedule: { args: { scheduleId: number }; result: null };
+  /** 예약 묶음에서 아직 없는 것만 더한다. */
+  addProfile: { args: { profile: ProfileName }; result: { added: number } };
+  listRuns: { args: Record<string, never>; result: RunInfo[] };
+  getScheduler: { args: Record<string, never>; result: Scheduler };
+  setScheduler: { args: { paused?: boolean | undefined; heavyOnBattery?: boolean | undefined }; result: null };
+  getStrategies: { args: Record<string, never>; result: StrategyOptions };
+  /** 이미 만든 앨범이 있는데 구성을 바꾸면 새 앨범이 많이 생기므로 Mac 확인 창에서 승인해야 한다. */
+  setStrategies: { args: StrategyChoice & { /** 확정한 사건도 다시 묶는다. 늘 확인 창에서 묻고 DB 를 백업한다 */ regroup?: boolean | undefined }; result: null };
+  /** 직접 만든 정리 방식을 목록에 더한다. 고르기 전에는 아무것도 바뀌지 않는다. */
+  addStrategy: { args: { strategy: CustomStrategy }; result: { id: string } };
+  /** 직접 만든 것만, 쓰고 있지 않을 때만 지운다. */
+  deleteStrategy: { args: { id: string }; result: null };
+  /** 저장하기 전에 만들어질 앨범 경로의 예를 본다. */
+  previewLayout: { args: { rule: LayoutRule }; result: string[] };
+  /** 지금 사진을 이 규칙으로 묶어 본다. 아무것도 저장하지 않는다. */
+  previewGrouping: { args: { rule: GroupingRule }; result: GroupingPreview };
+  getConditionHints: { args: Record<string, never>; result: ConditionHints };
+  getLanguage: { args: Record<string, never>; result: LanguageState };
+  setLanguage: { args: { to: LanguageSetting }; result: null };
   addCategory: { args: { name: string }; result: { code: string } };
   /** 계획만 만든다. 받을 것이 없으면 null */
   createPlan: { args: { limit?: number | undefined }; result: PlanSummary | null };
@@ -51,7 +74,8 @@ export type CommandName = keyof Commands;
 const NAMES: Record<CommandName, true> = {
   getOverview: true, listAlbums: true, listPhotos: true, listPlans: true, getJob: true,
   analyze: true, getClassification: true, listEvents: true, setEventStatus: true, editEvent: true, mergeEvents: true, splitEvent: true, movePhotos: true, addCategory: true, exportAlbums: true, syncNew: true, getQuickSync: true, setQuickSync: true,
-  listSchedules: true, saveSchedule: true, setScheduleOn: true, deleteSchedule: true,
+  getStrategies: true, setStrategies: true, addStrategy: true, deleteStrategy: true, previewLayout: true, previewGrouping: true, getConditionHints: true, getLanguage: true, setLanguage: true,
+  listSchedules: true, saveSchedule: true, setScheduleOn: true, deleteSchedule: true, runSchedule: true, addProfile: true, listRuns: true, getScheduler: true, setScheduler: true,
   collect: true, createPlan: true, requestApproval: true, resumePlan: true, cancelPlan: true,
 };
 export const isCommandName = (name: unknown): name is CommandName => typeof name === 'string' && Object.hasOwn(NAMES, name);
@@ -60,4 +84,6 @@ export const isCommandName = (name: unknown): name is CommandName => typeof name
 export interface PhotoClient {
   call<N extends CommandName>(name: N, args: Commands[N]['args']): Promise<Reply<Commands[N]['result']>>;
   thumbnail(photoId: string): Promise<Uint8Array<ArrayBuffer> | null>;
+  /** 크게 볼 JPEG */
+  preview(photoId: string): Promise<Uint8Array<ArrayBuffer> | null>;
 }

@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { classify } from '../../../../backend/engine/src/index.ts';
-import { DEFAULT_STRATEGIES, resolvePaths, withLock } from '../../../../backend/host/src/index.ts';
+import { readChoice, resolvePaths, strategiesOf, withLock } from '../../../../backend/host/src/index.ts';
 import { cleanSnapshots, snapshotPrefix } from '../../../../backend/library/src/index.ts';
 import { Events, Store, type RuleMove } from '../../../../backend/store/src/index.ts';
 
@@ -16,8 +16,9 @@ type Move = RuleMove & { label: string };
 const SAME_EVENT = 0.5;
 const [flag, wanted] = process.argv.slice(2);
 if (flag !== undefined && (flag !== '--apply' || !/^[0-9a-f]{8}$/.test(wanted ?? ''))) throw new Error('사용법: preview.ts [--apply <미리 보기의 번호>]');
-const paths = resolvePaths(), { classifier, layout } = DEFAULT_STRATEGIES;
+const paths = resolvePaths();
 if (!existsSync(paths.databaseFile)) throw new Error('DB 가 없습니다.');
+const { classifier, layout } = await onCopy((events) => strategiesOf(events.store, readChoice(events.store)));
 
 async function copy(to: string): Promise<void> {
   const db = new DatabaseSync(paths.databaseFile, { readOnly: true });
@@ -29,7 +30,7 @@ async function onCopy<T>(work: (events: Events) => T): Promise<T> {
   try {
     await copy(join(dir, 'copy.db'));
     const store = new Store(join(dir, 'copy.db'));
-    try { return work(new Events(store, layout)); } finally { store.close(); }
+    try { return work(new Events(store, strategiesOf(store, readChoice(store)).layout)); } finally { store.close(); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 const assigned = ({ store }: Events) => store.db.prepare(`SELECT ep.photo_id photo, e.event_id event, e.category, e.status, e.edited, ep.confidence, ep.reason

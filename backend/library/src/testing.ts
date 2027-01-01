@@ -36,7 +36,7 @@ export class FakeLibrary {
         ZDATECREATED, ZLATITUDE, ZLONGITUDE, ZWIDTH, ZHEIGHT, ZTRASHEDSTATE, ZHIDDEN);
       CREATE TABLE ZADDITIONALASSETATTRIBUTES (ZASSET, ZTIMEZONEOFFSET, ZORIGINALFILENAME, ZIMPORTEDBYBUNDLEIDENTIFIER, ZORIGINALFILESIZE);
       CREATE TABLE ZEXTENDEDATTRIBUTES (ZASSET, ZCAMERAMAKE, ZCAMERAMODEL);
-      CREATE TABLE ZGENERICALBUM (Z_PK INTEGER PRIMARY KEY, ZUUID, ZKIND, ZTITLE, ZPARENTFOLDER, ZTRASHEDSTATE DEFAULT 0);
+      CREATE TABLE ZGENERICALBUM (Z_PK INTEGER PRIMARY KEY, ZUUID, ZKIND, ZTITLE, ZPARENTFOLDER, Z_FOK_PARENTFOLDER, ZCREATIONDATE, ZCUSTOMSORTKEY DEFAULT 0, ZCUSTOMSORTASCENDING DEFAULT 1, ZTRASHEDSTATE DEFAULT 0);
       CREATE TABLE Z_PRIMARYKEY (Z_ENT, Z_NAME); INSERT INTO Z_PRIMARYKEY VALUES (30,'Album'),(3,'Asset');
       CREATE TABLE Z_30ASSETS (Z_30ALBUMS, Z_3ASSETS);`);
     const idx = new DatabaseSync(search);
@@ -65,13 +65,27 @@ export class FakeLibrary {
       const key = path.join('/'), known = ids.get(key);
       if (known) return known;
       const parent = path.length > 1 ? node(path.slice(0, -1), LIBRARY.folderKind) : null;
-      const made = Number(db.prepare('INSERT INTO ZGENERICALBUM (ZUUID, ZKIND, ZTITLE, ZPARENTFOLDER) VALUES (?,?,?,?)').run(`album:${key}`, kind, path.at(-1)!, parent).lastInsertRowid);
+      const made = Number(db.prepare('INSERT INTO ZGENERICALBUM (ZUUID, ZKIND, ZTITLE, ZPARENTFOLDER, Z_FOK_PARENTFOLDER, ZCREATIONDATE) VALUES (?,?,?,?,?,?)').run(`album:${key}`, kind, path.at(-1)!, parent, (ids.size + 1) * 1024, ids.size).lastInsertRowid);
       ids.set(key, made);
       return made;
     };
     for (const [n, albums] of Object.entries(byPhoto)) for (const a of albums)
       db.prepare('INSERT INTO Z_30ASSETS VALUES (?,?)').run(node([...inside, ...a.split('/')], LIBRARY.albumKind), Number(n));
     db.close();
+  }
+  /** 사진 앱에서 맨 앞으로 끌어 놓은 것처럼 순서만 바꾼다. */
+  moveAlbumFirst(path: string): void {
+    const db = new DatabaseSync(join(this.root, LIBRARY.mainDb));
+    db.prepare('UPDATE ZGENERICALBUM SET Z_FOK_PARENTFOLDER=(SELECT MIN(Z_FOK_PARENTFOLDER) FROM ZGENERICALBUM)-1 WHERE ZUUID=?').run(`album:${path}`); db.close();
+  }
+  /** 사진 앱에서 폴더를 '만든 순서'로 정렬한 것처럼 바꾼다. */
+  sortByCreated(folder: string): void {
+    const db = new DatabaseSync(join(this.root, LIBRARY.mainDb));
+    db.prepare('UPDATE ZGENERICALBUM SET ZCUSTOMSORTKEY=? WHERE ZUUID=?').run(LIBRARY.sortByCreated, `album:${folder}`); db.close();
+  }
+  addEmptyAlbum(title: string): void {
+    const db = new DatabaseSync(join(this.root, LIBRARY.mainDb));
+    db.prepare('INSERT INTO ZGENERICALBUM (ZUUID, ZKIND, ZTITLE, Z_FOK_PARENTFOLDER) VALUES (?,?,?,?)').run(`album:${title}`, LIBRARY.albumKind, title, 1e9); db.close();
   }
   hide(n: number): void {
     const db = new DatabaseSync(join(this.root, LIBRARY.mainDb));

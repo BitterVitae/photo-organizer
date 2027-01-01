@@ -1,21 +1,22 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
-import { describeSchedule, nextRun, SCHEDULE_FAILED, type EventInfo, type PlanSummary, type ScheduleInfo, type ScheduleRule } from '@photo-organizer/api';
+import { type ConditionHints, type GroupingPreview, DEFAULT_SCHEDULE, nextRun, SCHEDULE_FAILED, SCHEDULE_SYNCED, type Classification, type EventInfo, type PlanSummary, type RunInfo, type ScheduleInfo, type ScheduleRule, type StrategyOptions } from '@photo-organizer/api';
 import type { AlbumRequest, AlbumResult, AlbumWriter } from '@photo-organizer/engine';
-import { ENV, GATEWAY, LIBRARY, SYNC } from '@photo-organizer/foundation';
-import { Schedules } from '@photo-organizer/store';
+import { contentLanguage, ENV, GATEWAY, language, LIBRARY, SCHEDULE, setContentLanguage, setLanguage, SYNC } from '@photo-organizer/foundation';
+import { Events, Schedules, Store } from '@photo-organizer/store';
 import { FakeLibrary, id, type FakeAsset } from '@photo-organizer/library/testing';
 import type { ApprovalRequest, Confirm } from './confirm.ts';
 import { startGateway } from './gateway.ts';
 import { withLock } from './lock.ts';
 import { Host } from './host.ts';
 import { resolvePaths } from './paths.ts';
+import { readChoice, strategiesOf } from './strategies.ts';
 
 const assets: FakeAsset[] = [{ n: 1, utc: '2024-02-18T03:00:00Z', albums: ['2024/2024 등산'] }, { n: 2, utc: '2024-02-19T03:00:00Z', hidden: true }];
 function setup(t: TestContext, confirm: Confirm, albums: AlbumWriter = { add: async () => { throw new Error('unused'); } }, photos = assets, quickSync = false) {
@@ -330,41 +331,147 @@ test('생략으로 승인한 계획이 중단되면 웹과 CLI 는 다시 묻고
   await ok('syncNew'); await host.idle();
   assert.equal(turnedOff, true); assert.equal(shown.length, 1); assert.match(shown[0]!.question, /동기화 계획/);
 });
-const RULE: ScheduleRule = { action: 'check', every: 'hours', hours: 3, days: [1], time: '21:00', on: true };
+const RULE: ScheduleRule = { ...DEFAULT_SCHEDULE, cron: '0 0 */3 * * *' };
 const later = (hours: number) => new Date(Date.now() + hours * 3_600_000);
-test('읽고 분류만 하는 예약은 때가 됐을 때만 돌고, 앨범과 폴더는 건드리지 않는다', async (t) => {
+/** 켜 둔 확인 창 생략까지 준비한 Mac 앱 */
+async function quickApp(t: TestContext, confirm: (r: ApprovalRequest) => string, calls: AlbumRequest[] = [], photos = located) {
+  const state: { lib?: FakeLibrary; saves: boolean } = { saves: true };
+  const app = setup(t, async (r) => confirm(r), fakePhotosApp(state, calls), photos, true);
+  state.lib = app.lib;
+  await app.ok('setQuickSync', { on: true }); await app.host.idle();
+  return app;
+}
+test('읽고 묶기만 하는 예약은 때가 됐을 때만 돌고, 앨범과 폴더는 건드리지 않는다', async (t) => {
   const shown: ApprovalRequest[] = [], notes: string[] = [];
   const { host, ok, paths } = setup(t, async (r) => { shown.push(r); return SYNC.approvalWord; });
   await ok('saveSchedule', { rule: RULE });
-  const run = (at: Date) => host.runDueSchedule((m) => notes.push(m), at);
-  await run(later(2)); assert.equal(((await ok('listSchedules')) as ScheduleInfo[])[0]!.lastAt, null);
+  const run = (at: Date) => host.runDueSchedule((m) => notes.push(m), at), item = async () => (await ok('listSchedules') as ScheduleInfo[])[0]!;
+  await run(new Date(Date.parse((await item()).nextAt!) - 1000)); assert.equal((await item()).last, null);
   await run(later(10)); // 여러 번 놓쳤어도 한 번만 돈다.
   await run(later(10));
-  const [item] = await ok('listSchedules') as ScheduleInfo[];
-  assert.equal(item!.lastOk, true, item!.lastMessage ?? ''); assert.match(item!.lastMessage!, /새 사진 1장/);
-  assert.ok(Date.parse(item!.nextAt!) > later(12.9).getTime());
+  const done = await item();
+  assert.equal(done.last?.status, 'success', done.last?.message ?? ''); assert.match(done.last!.message!, /새 사진 1장/);
+  assert.ok(Date.parse(done.nextAt!) > later(10).getTime());
   await run(later(14)); // 새 사진이 없으면 알리지 않는다.
   assert.deepEqual([notes.length, shown.length, existsSync(paths.originalsDir)], [1, 0, false]);
   assert.deepEqual((await ok('listEvents') as EventInfo[]).map((e) => e.status), ['candidate']);
+  assert.deepEqual((await ok('listRuns') as RunInfo[]).map((r) => [r.status, r.processed]), [['success', 0], ['success', 1]]);
 });
-test('예약한 동기화는 확인 창 생략을 켰어도 묻고, 거절하면 아무것도 바꾸지 않는다', async (t) => {
+test('확인 창 생략을 켠 Mac 앱에서 저장한 동기화 예약은 묻지 않고 더하고, 알린다', async (t) => {
+  const calls: AlbumRequest[] = [], shown: ApprovalRequest[] = [], notes: string[] = [];
+  const { host, ok, paths } = await quickApp(t, (r) => { shown.push(r); return SYNC.approvalWord; }, calls);
+  shown.length = 0;
+  await ok('saveSchedule', { rule: { ...RULE, job: 'sync' } });
+  await host.runDueSchedule((m) => notes.push(m), later(4));
+  assert.equal(host.job.last?.ok, true, host.job.last?.message);
+  assert.deepEqual([shown.length, calls.length, existsSync(paths.albumsDir)], [0, 1, true]);
+  assert.deepEqual(notes, [SCHEDULE_SYNCED]);
+});
+test('생략을 껐거나 웹에서 저장한 동기화 예약은 묻고, 거절하면 바꾸지 않으며 다시 하지 않는다', async (t) => {
   const calls: AlbumRequest[] = [], shown: ApprovalRequest[] = [], notes: string[] = [];
   let answer: string = SYNC.approvalWord;
-  const { host, ok, paths } = setup(t, async (r) => { shown.push(r); return answer; }, fakePhotosApp({ saves: true }, calls), located, true);
-  await ok('setQuickSync', { on: true }); await host.idle(); shown.length = 0; answer = '취소';
-  await ok('saveSchedule', { rule: { ...RULE, action: 'sync' } });
+  const { host, ok, paths } = await quickApp(t, (r) => { shown.push(r); return answer; }, calls);
+  shown.length = 0; answer = '';
+  const web = new Host({ paths, confirm: async () => '', albums: { add: async () => { throw new Error('unused'); } }, exporter: { export: async () => { throw new Error('unused'); } } });
+  t.after(() => web.close());
+  assert.equal((await web.handle('saveSchedule', { rule: { ...RULE, job: 'sync' } })).ok, true);
+  const item = async () => (await ok('listSchedules') as ScheduleInfo[])[0]!;
   await host.runDueSchedule((m) => notes.push(m), later(4));
-  assert.deepEqual([shown.length, calls.length, existsSync(paths.originalsDir)], [1, 0, false]);
-  assert.deepEqual(notes, [SCHEDULE_FAILED]);
+  assert.deepEqual([shown.length, (await item()).asks, (await item()).retrying], [1, true, false]);
+  await ok('setScheduleOn', { scheduleId: (await item()).scheduleId, on: true }); // Mac 앱에서 다시 켜면 생략을 따른다.
+  assert.equal((await item()).asks, false);
+  await ok('setQuickSync', { on: false });
+  await host.runDueSchedule((m) => notes.push(m), later(4));
+  assert.deepEqual([shown.length, calls.length, existsSync(paths.originalsDir)], [2, 0, false]);
+  assert.deepEqual(notes, [SCHEDULE_FAILED], '같은 실패가 이어지면 다시 알리지 않는다');
 });
-test('예약한 동기화의 폴더 계획도 확인 창 생략과 상관없이 묻는다', async (t) => {
-  const shown: ApprovalRequest[] = [], state: { lib?: FakeLibrary; saves: boolean } = { saves: true };
-  const { host, ok, lib } = setup(t, async (r) => { shown.push(r); return SYNC.approvalWord; }, fakePhotosApp(state, []), located, true);
-  state.lib = lib;
-  await ok('setQuickSync', { on: true }); await host.idle(); shown.length = 0;
-  await ok('saveSchedule', { rule: { ...RULE, action: 'sync' } });
+test('이어서 복사하는 예약은 승인하지 않은 계획을 건드리지 않는다', async (t) => {
+  const shown: ApprovalRequest[] = [];
+  const { host, ok, paths } = setup(t, async (r) => { shown.push(r); return ''; });
+  await ok('collect'); await host.idle(); await ok('createPlan');
+  await ok('saveSchedule', { rule: { ...RULE, job: 'copy' } });
   await host.runDueSchedule(() => {}, later(4));
-  assert.equal(host.job.last?.ok, true, host.job.last?.message); assert.equal(shown.length, 2);
+  assert.match(host.job.last?.message ?? '', /승인된 계획이 없습니다/);
+  assert.deepEqual([shown.length, existsSync(paths.originalsDir), (await ok('listPlans') as PlanSummary[])[0]!.status], [0, false, 'proposed']);
+  const db = new DatabaseSync(paths.databaseFile); db.exec("UPDATE sync_plans SET status='approved', unseen=1"); db.close();
+  await host.runDueSchedule(() => {}, later(8));
+  assert.equal(existsSync(paths.originalsDir), false, '확인 창 생략으로 승인된 계획은 생략할 수 없는 곳에서 잇지 않는다');
+  const again = new DatabaseSync(paths.databaseFile); again.exec('UPDATE sync_plans SET unseen=0'); again.close();
+  await host.runDueSchedule(() => {}, later(12));
+  assert.equal((await ok('listPlans') as PlanSummary[])[0]!.status, 'done');
+});
+test('점검·백업·정리·현황 예약은 사진을 바꾸지 않고, 백업은 직접 둔 파일을 지우지 않는다', async (t) => {
+  const { ok, host, paths } = setup(t, async () => '');
+  await ok('collect'); await host.idle();
+  const dir = join(paths.databaseDir, 'Backups'); mkdirSync(dir, { recursive: true });
+  for (const name of ['mine.db', ...Array.from({ length: 9 }, (_, i) => `auto-2020010${i + 1}T000000000Z.db`)]) writeFileSync(join(dir, name), '');
+  for (const job of ['backup', 'cleanup', 'report', 'health'] as const) {
+    await ok('saveSchedule', { rule: { ...RULE, job } });
+    const { scheduleId } = (await ok('listSchedules') as ScheduleInfo[]).at(-1)!;
+    await ok('runSchedule', { scheduleId }); await host.idle();
+    const [run] = await ok('listRuns') as RunInfo[];
+    assert.deepEqual([run!.job, run!.scheduledAt], [job, null]);
+    assert.equal(run!.status, 'success', run!.message ?? '');
+  }
+  const files = readdirSync(dir).sort();
+  assert.equal(files.length, 8); assert.ok(files.includes('mine.db'));
+  const copy = new DatabaseSync(join(dir, files.filter((f) => f.startsWith('auto-')).at(-1)!), { readOnly: true });
+  assert.equal((copy.prepare('SELECT COUNT(*) n FROM photos').get() as { n: number }).n, 1); copy.close();
+  assert.equal(existsSync(paths.originalsDir), false);
+});
+test('멈춘 동안과 배터리로 쓰는 동안에는 미루고, 풀리면 돈다', async (t) => {
+  const { host, ok } = setup(t, async () => '');
+  let battery = true;
+  host.watchSchedules(() => {}, () => battery);
+  await ok('saveSchedule', { rule: { ...RULE, job: 'copy' } });
+  const last = async () => (await ok('listSchedules') as ScheduleInfo[])[0]!.last;
+  await host.runDueSchedule(() => {}, later(4)); assert.equal(await last(), null);
+  assert.deepEqual(await ok('getScheduler'), { paused: false, heavyOnBattery: false, onBattery: true });
+  battery = false; await ok('setScheduler', { paused: true });
+  await host.runDueSchedule(() => {}, later(4)); assert.equal(await last(), null);
+  await ok('setScheduler', { paused: false });
+  await host.runDueSchedule(() => {}, later(4)); assert.equal((await last())?.status, 'success');
+});
+test('실패하면 간격을 늘려 다시 하고, 그동안은 알리지 않는다', async (t) => {
+  const notes: string[] = [], { host, ok, lib } = setup(t, async () => '');
+  await ok('saveSchedule', { rule: { ...RULE, job: 'collect' } });
+  const db = join(lib.root, LIBRARY.mainDb); renameSync(db, `${db}.x`);
+  const item = async () => (await ok('listSchedules') as ScheduleInfo[])[0]!;
+  await host.runDueSchedule((m) => notes.push(m), later(4));
+  assert.deepEqual([(await item()).retrying, (await item()).last?.status, notes.length], [true, 'failed', 0]);
+  assert.ok(Date.parse((await item()).nextAt!) <= Date.now() + SCHEDULE.retryMs[0]);
+  renameSync(`${db}.x`, db);
+  await host.runDueSchedule((m) => notes.push(m), new Date(Date.now() + SCHEDULE.retryMs[0] + 1000));
+  assert.deepEqual([(await item()).retrying, (await item()).last?.status], [false, 'success']);
+});
+test('겹침과 누락 정책, 꺼진 프로그램의 기록을 남긴다', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'schedules-')), store = new Store(join(dir, 'a.db')), s = new Schedules(store);
+  t.after(() => { store.close(); rmSync(dir, { recursive: true, force: true }); });
+  const at = (time: string) => new Date(`2027-01-01T${time}+09:00`), rule = { ...RULE, job: 'collect' as const, cron: '0 */5 * * * *', timezone: 'Asia/Seoul' };
+  const ok = { status: 'success' as const, message: '', processed: 0, failed: 0, retry: false }, statuses = () => s.runs().map((r) => r.status);
+  s.save(undefined, rule, true, at('09:01:00'));
+  s.finished(s.claim(at('09:05:10'))!, ok, at('09:12:00')); // 09:10 이 지났다.
+  assert.deepEqual([statuses(), s.list()[0]!.nextAt], [['skipped', 'success'], at('09:15:00').toISOString()]);
+  s.save(1, { ...rule, overlap: 'queue' }, true, at('09:13:00'));
+  s.finished(s.claim(at('09:15:00'))!, ok, at('09:22:00'));
+  assert.ok(s.claim(at('09:22:10')), '끝난 뒤 한 번 더 돈다'); // 끝내지 않고 꺼진다.
+  s.save(1, { ...rule, misfire: 'skip' }, true, at('09:23:00'));
+  assert.equal(s.claim(at('13:00:01')), null);
+  assert.deepEqual(statuses().slice(0, 2), ['missed', 'stopped']);
+  assert.throws(() => s.save(1, { ...rule, cron: '0 0 * * *' }, true)); assert.equal(s.list()[0]!.cron, rule.cron, '잘못된 식은 이전 예약을 바꾸지 않는다');
+});
+test('이전 예약을 Cron 식으로 옮긴다', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'schedules-')), file = join(dir, 'a.db');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  new Store(file).close();
+  const db = new DatabaseSync(file);
+  db.exec('DROP VIEW library_entries; DROP TABLE library_albums; DROP TABLE other_album_entries; DROP TABLE custom_strategies; DROP TABLE scheduled_jobs; DROP TABLE job_runs; CREATE TABLE schedules (schedule_id INTEGER PRIMARY KEY, rule TEXT NOT NULL, next_at TEXT, last_at TEXT, last_ok INTEGER, last_message TEXT); PRAGMA user_version = 10');
+  const old = { action: 'sync', every: 'week', hours: 3, days: [1, 3], time: '07:05', on: true }, put = db.prepare('INSERT INTO schedules (rule, next_at, last_at, last_ok, last_message) VALUES (?,?,?,?,?)');
+  put.run(JSON.stringify(old), '2027-01-04T00:00:00.000Z', '2027-01-01T00:00:00.000Z', 1, '끝'); put.run(JSON.stringify({ ...old, action: 'check', every: 'hours', on: false }), null, null, null, null); put.run(JSON.stringify({ ...old, every: 'hours', hours: 1 }), null, null, null, null);
+  db.close();
+  const store = new Store(file), list = new Schedules(store).list(); store.close();
+  assert.deepEqual(list.map((s) => [s.job, s.cron, s.on, s.asks, s.last?.message ?? null]), [['sync', '0 5 7 * * 1,3', true, true, '끝'], ['check', '0 0 */3 * * *', false, true, null], ['sync', '0 0 * * * *', true, true, null]]);
+  for (const s of list) assert.ok(nextRun(s, new Date()));
 });
 test('작업 중이면 예약을 넘기지 않고, 끄거나 지운 예약은 돌지 않는다', async (t) => {
   let release = (_: string) => {};
@@ -376,25 +483,108 @@ test('작업 중이면 예약을 넘기지 않고, 끄거나 지운 예약은 �
   await ok('requestApproval', { planId });
   const other = open(); t.after(() => other.close());
   for (const h of [host, other]) await h.runDueSchedule(() => {}, later(4));
-  assert.deepEqual([(await first()).nextAt, (await first()).lastAt], [before, null]);
+  assert.deepEqual([(await first()).nextAt, (await first()).last], [before, null]);
   release(''); await host.idle();
   const { scheduleId } = await first();
-  await ok('saveSchedule', { scheduleId, rule: { ...RULE, hours: 6 } });
+  await ok('saveSchedule', { scheduleId, rule: { ...RULE, cron: '0 0 */6 * * *' } });
   await ok('setScheduleOn', { scheduleId, on: false });
-  assert.equal((await first()).hours, 6, '켜짐만 바뀐다');
-  await host.runDueSchedule(() => {}, later(4));
-  assert.deepEqual([(await first()).nextAt, (await first()).lastAt], [null, null]);
+  assert.equal((await first()).cron, '0 0 */6 * * *', '켜짐만 바뀐다');
+  await host.runDueSchedule(() => {}, later(8));
+  assert.deepEqual([(await first()).nextAt, (await first()).last], [null, null]);
   await ok('deleteSchedule', { scheduleId });
-  assert.equal((await host.handle('saveSchedule', { scheduleId, rule: RULE })).ok, false);
-  assert.equal((await host.handle('setScheduleOn', { scheduleId, on: true })).ok, false);
-  for (const bad of [{ hours: 2 }, { days: [] }, { days: [7] }, { time: '24:00' }]) assert.equal((await host.handle('saveSchedule', { rule: { ...RULE, ...bad } })).ok, false);
+  for (const [name, args] of [['saveSchedule', { scheduleId, rule: RULE }], ['setScheduleOn', { scheduleId, on: true }], ['runSchedule', { scheduleId }]] as const) assert.equal((await host.handle(name, args)).ok, false, name);
+  for (const bad of [{ cron: '0 0 * * *' }, { cron: '0 0 0 30 2 *' }, { job: 'approve' }, { timezone: 'Mars/Base' }, { overlap: 'parallel' }]) assert.equal((await host.handle('saveSchedule', { rule: { ...RULE, ...bad } })).ok, false);
+  assert.deepEqual([await ok('addProfile', { profile: 'normal' }), await ok('addProfile', { profile: 'normal' })], [{ added: 5 }, { added: 0 }]);
 });
-test('요일 예약은 다음에 오는 그 요일과 시각이다', () => {
-  const week = (days: number[], time = '21:00'): ScheduleRule => ({ ...RULE, every: 'week', days, time }), friday = new Date(2027, 0, 1, 21, 0);
-  assert.deepEqual(nextRun(week([5]), friday), new Date(2027, 0, 8, 21, 0));
-  assert.deepEqual(nextRun(week([5], '21:01'), friday), new Date(2027, 0, 1, 21, 1));
-  assert.deepEqual(nextRun(week([1, 3]), friday), new Date(2027, 0, 4, 21, 0));
-  assert.deepEqual([week([0, 6]), week([1, 2, 3, 4, 5]), week([3, 0]), RULE].map(describeSchedule), ['주말 21:00', '평일 21:00', '매주 수·일 21:00', '3시간마다']);
+test('정리 방식을 바꾸면 후보를 다시 묶고, 이미 만든 앨범이 있으면 구성을 바꾸기 전에 묻는다', async (t) => {
+  const shown: ApprovalRequest[] = [];
+  let answer: string = SYNC.approvalWord;
+  const { host, ok } = await quickApp(t, (r) => { shown.push(r); return answer; });
+  const current = async () => (await ok('getStrategies') as StrategyOptions).current, set = async (args: unknown) => { await ok('setStrategies', args); await host.idle(); };
+  shown.length = 0;
+  await set({ classifier: 'day', layout: 'nested' });
+  assert.deepEqual([await current(), shown.length], [{ classifier: 'day', layout: 'nested' }, 0], '만든 앨범이 없으면 묻지 않는다');
+  await ok('syncNew'); await host.idle(); assert.equal(host.job.last?.ok, true, host.job.last?.message);
+  answer = '';
+  await set({ classifier: 'day', layout: 'month' });
+  assert.deepEqual([(await current()).layout, shown.length], ['nested', 1]);
+  await set({ classifier: 'rules', layout: 'nested' }); assert.deepEqual([(await current()).classifier, shown.length], ['rules', 1]);
+  assert.equal((await host.handle('setStrategies', { classifier: 'toString', layout: 'month' })).ok, false);
+  const options = await ok('getStrategies') as StrategyOptions;
+  assert.equal(options.classifiers.length, 10); assert.ok(options.layouts.every((l) => l.examples.length > 0));
+});
+test('직접 만든 정리 방식은 골라야 적용되고, 구성은 승인을 거치며, 쓰는 동안 지울 수 없다', async (t) => {
+  const shown: ApprovalRequest[] = [];
+  let answer: string = SYNC.approvalWord;
+  const { host, ok } = await quickApp(t, (r) => { shown.push(r); return answer; });
+  const options = async () => await ok('getStrategies') as StrategyOptions, set = async (args: unknown) => { await ok('setStrategies', args); await host.idle(); };
+  const layout = { kind: 'layout', name: ' 월 안에 사건 ', rule: { levels: ['month', 'event'], themes: false } }, grouping = { kind: 'classifier', name: '여행만 크게', rule: { steps: [{ use: 'keep', keep: ['TRAVEL_ABROAD'] }, { use: 'join', days: 7 }, { use: 'rule', title: '2월', category: 'OUTING', span: 'day', perDay: 1, when: { on: 'group', not: false, join: 'and', items: [{ on: 'months', not: false, in: [2] }] } }] } };
+  await ok('syncNew'); await host.idle(); assert.equal(host.job.last?.ok, true, host.job.last?.message);
+  shown.length = 0;
+  const before = (await options()).current, mine = (await ok('addStrategy', { strategy: layout }) as { id: string }).id, groups = (await ok('addStrategy', { strategy: grouping }) as { id: string }).id;
+  const added = (await options()).layouts.find((l) => l.id === mine)!;
+  assert.deepEqual([(await options()).current, added.name, added.note], [before, '월 안에 사건', '연도 › 월별 › 사건 이름, 사건마다 하나'], '더하기만 해서는 바뀌지 않는다');
+  assert.ok((await ok('previewGrouping', { rule: grouping.rule }) as GroupingPreview).steps[2]!.matched! > 0); assert.ok(Array.isArray((await ok('getConditionHints') as ConditionHints).places));
+  assert.equal((await host.handle('addStrategy', { strategy: { ...grouping, name: '없는 카테고리', rule: { steps: [{ ...grouping.rule.steps[2], category: 'NOPE' }] } } })).ok, false);
+  assert.deepEqual(await ok('previewLayout', { rule: layout.rule }), added.examples);
+  assert.equal((await host.handle('addStrategy', { strategy: { ...layout, name: '월 안에 사건' } })).ok, false);
+  for (const rule of [{ levels: [], themes: true }, { levels: ['month', 'month'], themes: true }, { levels: ['event', 'eventDay'], themes: true }, { levels: ['../밖'], themes: true }, { levels: ['month'], themes: true, run: 'x' }])
+    assert.equal((await host.handle('addStrategy', { strategy: { ...layout, name: '잘못', rule } })).ok, false);
+  answer = ''; await set({ classifier: before.classifier, layout: mine });
+  assert.deepEqual([(await options()).current.layout, shown.length], [before.layout, 1], '승인하지 않으면 그대로다');
+  answer = SYNC.approvalWord; await set({ classifier: groups, layout: mine });
+  assert.deepEqual((await options()).current, { classifier: groups, layout: mine });
+  for (const id of [mine, groups]) assert.equal((await host.handle('deleteStrategy', { id })).ok, false);
+  await set(before); for (const id of [mine, groups]) await ok('deleteStrategy', { id });
+  assert.deepEqual([(await options()).layouts.length, (await options()).classifiers.length], [4, 10]);
+  assert.equal((await host.handle('setStrategies', { classifier: groups, layout: before.layout })).ok, false);
+  let deep: unknown = { on: 'months', not: false, in: [2] }; for (let i = 0; i < 20_000; i++) deep = { on: 'group', not: false, join: 'and', items: [deep] };
+  assert.equal((await host.handle('previewGrouping', { rule: { steps: [{ ...grouping.rule.steps[2], when: deep }] } })).ok, false);
+});
+test('앨범이 늘기만 하는 구성 변경도 묻고, 읽을 수 없는 정리 방식이면 동기화하지 않는다', async (t) => {
+  const shown: ApprovalRequest[] = [];
+  let answer: string = SYNC.approvalWord;
+  const { host, ok, paths } = await quickApp(t, (r) => { shown.push(r); return answer; }, [], [{ ...located[0]!, labels: [[1500, '음식']] }]);
+  const add = async (name: string, themes: boolean) => (await ok('addStrategy', { strategy: { kind: 'layout', name, rule: { levels: ['category', 'eventDay'], themes } } }) as { id: string }).id, set = async (layout: string) => { await ok('setStrategies', { classifier: 'rules', layout }); await host.idle(); };
+  const plain = await add('맛집 없이', false), food = await add('맛집도', true), current = async () => (await ok('getStrategies') as StrategyOptions).current.layout;
+  await set(plain); await ok('syncNew'); await host.idle(); assert.equal(host.job.last?.ok, true, host.job.last?.message);
+  shown.length = 0; answer = '';
+  await set(food); assert.deepEqual([await current(), shown.length], [plain, 1]); assert.doesNotMatch(shown[0]!.details.join(), /옛 구성/);
+  const db = new DatabaseSync(paths.databaseFile); db.prepare("UPDATE settings SET value='00000000-0000-4000-8000-000000000000' WHERE name='layout'").run(); db.close();
+  await ok('syncNew'); await host.idle();
+  assert.equal(host.job.last?.ok, false); assert.match(host.job.last!.message, /다시 고르세요/); assert.equal((await ok('getStrategies') as StrategyOptions).lost, true);
+  const asked = async () => { const n = shown.length; await set('month'); return [shown.length - n, (await ok('getStrategies') as StrategyOptions).lost]; };
+  const n = shown.length; await set('category'); assert.deepEqual([shown.length - n, (await ok('getStrategies') as StrategyOptions).lost], [1, true], '기본 구성으로 돌아가도 묻는다');
+  answer = SYNC.approvalWord; assert.deepEqual(await asked(), [1, false]);
+});
+test('확정한 사건은 골라서 승인했을 때만 다시 묶고, 직접 고친 사건은 그대로 둔다', async (t) => {
+  const shown: ApprovalRequest[] = [];
+  let answer = '';
+  const { host, ok, paths } = setup(t, async (r) => { shown.push(r); return answer; }, undefined, [1, 2, 3].map((n) => ({ ...located[0]!, n, utc: `2024-0${n}-18T03:00:00Z` })));
+  const events = async () => (await ok('listEvents') as EventInfo[]).map((e) => [e.title, e.status]).sort(), ids = async () => (await ok('listEvents') as EventInfo[]).map((e) => e.eventId);
+  await ok('collect'); await host.idle(); await ok('analyze'); await host.idle();
+  await ok('setEventStatus', { eventIds: await ids(), status: 'confirmed' }); await ok('editEvent', { eventId: (await ids())[0]!, title: '내가 고침' });
+  const before = await events(), use = async (more: object) => { await ok('setStrategies', { classifier: 'day', layout: 'category', ...more }); await host.idle(); };
+  assert.equal(before.length, 3); assert.equal((await ok('getStrategies') as StrategyOptions).regroupable, 2);
+  await use({}); assert.deepEqual([await events(), shown.length], [before, 0], '고르지 않으면 그대로다');
+  await use({ regroup: true }); assert.deepEqual([await events(), shown.length], [before, 1], '승인하지 않으면 그대로다');
+  answer = SYNC.approvalWord; await use({ regroup: true });
+  const after = await events(); assert.equal(host.job.last?.ok, true, host.job.last?.message);
+  assert.deepEqual(after.filter(([, status]) => status === 'confirmed'), [['내가 고침', 'confirmed']]); assert.equal(after.length, 3);
+  assert.equal(readdirSync(join(paths.databaseDir, 'Backups')).length, 1);
+});
+test('언어를 바꾸면 화면만 바뀌고, 이미 확정한 사건이 있으면 이름의 언어는 그대로다', async (t) => {
+  const { host, ok } = setup(t, async () => '');
+  t.after(() => { setLanguage('ko'); setContentLanguage('ko'); });
+  await ok('syncNew'); await host.idle();
+  await ok('setLanguage', { to: 'en' });
+  const titles = async () => (await ok('listEvents') as EventInfo[]).map((e) => [e.title, e.categoryName]);
+  assert.deepEqual(await titles(), [['Daily life, February 2024', 'Daily life']]);
+  const [event] = await ok('listEvents') as EventInfo[];
+  await ok('setEventStatus', { eventIds: [event!.eventId], status: 'confirmed' });
+  await ok('setLanguage', { to: 'ko' });
+  assert.deepEqual(await titles(), [['Daily life, February 2024', '일상']]);
+  assert.deepEqual(await ok('getLanguage'), { setting: 'ko', language: 'ko' });
 });
 test('잠금을 확인한 뒤 다른 프로그램이 끼어들어도 예약을 잃지 않는다', async (t) => {
   let release = () => {};
@@ -409,6 +599,43 @@ test('잠금을 확인한 뒤 다른 프로그램이 끼어들어도 예약을 �
   assert.deepEqual([await item(), notes], [before, []]);
   release(); await other;
   await host.runDueSchedule(() => {}, later(4));
-  assert.equal((await item()).lastOk, true);
+  assert.equal((await item()).last?.status, 'success');
   assert.equal(host.job.finished, 2);
+});
+test('크게 보기는 원본을 바꾸지 않고 JPEG 로 주며, 가린 사진은 주지 않는다', async (t) => {
+  const { host, ok, paths } = setup(t, async () => '');
+  await ok('collect'); await host.idle();
+  const db = new DatabaseSync(paths.databaseFile, { readOnly: true }), { path } = db.prepare('SELECT file_path path FROM photos WHERE photo_id=?').get(id(1)) as { path: string }; db.close();
+  writeFileSync(path, 'not an image');
+  assert.ok(Buffer.from((await host.preview(id(1)))!).equals((await host.thumbnail(id(1)))!), '읽을 수 없는 원본이면 사진 앱의 미리보기를 쓴다');
+  const image = readFileSync(new URL('../../../frontend/desktop/build/icon.png', import.meta.url)); writeFileSync(path, image);
+  const before = statSync(path).mtimeMs, large = await host.preview(id(1));
+  assert.deepEqual([...large!.slice(0, 3)], [0xff, 0xd8, 0xff]);
+  assert.deepEqual([readFileSync(path).equals(image), statSync(path).mtimeMs], [true, before]);
+  assert.equal(await host.preview(id(2)), null); assert.equal(await host.preview('../../etc/passwd'), null);
+});
+test('다시 해 봐도 계속 실패하면 한 번 알리고, 다음 차례에 같은 이유면 또 알리지 않는다', async (t) => {
+  const notes: string[] = [], { host, ok, lib } = setup(t, async () => '');
+  await ok('saveSchedule', { rule: { ...RULE, job: 'collect' } });
+  const db = join(lib.root, LIBRARY.mainDb), counts: number[] = []; renameSync(db, `${db}.x`);
+  for (let i = 1; i <= 2 * (SCHEDULE.retryMs.length + 1); i++) { await host.runDueSchedule((m) => notes.push(m), later(4 * i)); counts.push(notes.length); }
+  assert.deepEqual(counts, [0, 0, 0, 1, 1, 1, 1, 1]);
+});
+test('다른 프로그램에서 언어와 구성을 바꾸면 켜져 있던 쪽도 새 이름과 구성을 쓴다', async (t) => {
+  t.after(() => { setLanguage('ko'); setContentLanguage('ko'); });
+  const { host, ok, paths } = setup(t, async () => '');
+  await ok('collect'); await host.idle(); await ok('analyze'); await host.idle();
+  const other = new DatabaseSync(paths.databaseFile), put = other.prepare('INSERT OR REPLACE INTO settings (name, value) VALUES (?,?)');
+  for (const [name, value] of [['language', 'en'], ['contentLanguage', 'en'], ['layout', 'month']]) put.run(name!, value!);
+  other.close();
+  await ok('getOverview'); assert.deepEqual([language(), contentLanguage()], ['en', 'en']);
+  const events = await ok('listEvents', {}) as EventInfo[]; await ok('setEventStatus', { eventIds: events.map((e) => e.eventId), status: 'confirmed' });
+  const store = new Store(paths.databaseFile), wanted = new Events(store, strategiesOf(store, readChoice(store)).layout).newAlbums().size; store.close();
+  assert.equal((await ok('getClassification') as Classification).newAlbums.albums, wanted);
+});
+test('쓰다 만 백업은 백업으로 세지 않고 치운다', async (t) => {
+  const { ok, host, paths } = setup(t, async () => ''), dir = join(paths.databaseDir, 'Backups'); mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'auto-20270101T000000000Z.db.part'), 'x'); writeFileSync(join(dir, 'mine.db.part'), 'x');
+  await ok('saveSchedule', { rule: { ...RULE, job: 'backup' } }); await ok('runSchedule', { scheduleId: 1 }); await host.idle();
+  const left = readdirSync(dir).sort(); assert.equal(left.length, 2); assert.match(left[0]!, /^auto-.*Z\.db$/); assert.equal(left[1], 'mine.db.part');
 });

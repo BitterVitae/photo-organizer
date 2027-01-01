@@ -1,4 +1,4 @@
-import { SYNC } from '@photo-organizer/foundation';
+import { SYNC, t } from '@photo-organizer/foundation';
 import { runPhotosScript } from './photos-app.ts';
 
 export type AlbumRequest = {
@@ -79,10 +79,10 @@ export class PhotosAppAlbums implements AlbumWriter {
   readonly #library: string;
   constructor(library: string) { this.#library = library; }
   async add({ path, albumId, photoIds }: AlbumRequest): Promise<AlbumResult> {
-    const out = await runPhotosScript(this.#library, SCRIPT, [albumId ?? '', String(path.length), ...path, ...photoIds], '사진 앱에 앨범을 만들지 못했습니다.');
+    const out = await runPhotosScript(this.#library, SCRIPT, [albumId ?? '', String(path.length), ...path, ...photoIds], t`사진 앱에 앨범을 만들지 못했습니다.`);
     const [state, id, ...missing] = out.split(/\r\n|\r|\n/);
     if (state === 'taken') return { taken: true };
-    if (state !== 'ok') throw new Error('사진 앱의 응답을 알 수 없어 멈췄습니다.');
+    if (state !== 'ok') throw new Error(t`사진 앱의 응답을 알 수 없어 멈췄습니다.`);
     return id ? { taken: false, albumId: id, missing } : { taken: false, albumId: null, missing: photoIds };
   }
 }

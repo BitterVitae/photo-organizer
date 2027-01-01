@@ -7,4 +7,4 @@ if (given) {
   sessionStorage.setItem(UI.storageToken, given);
   history.replaceState(null, '', location.pathname);
 }
-mountApp(document.getElementById('app')!, new HttpClient(sessionStorage.getItem(UI.storageToken) ?? ''));
+void mountApp(document.getElementById('app')!, new HttpClient(sessionStorage.getItem(UI.storageToken) ?? ''));

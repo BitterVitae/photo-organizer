@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { SYNC } from '@photo-organizer/foundation';
-import { Store } from '@photo-organizer/store';
+import { readAlbums, readPhotos, Store } from '@photo-organizer/store';
 import { resolveCaptureDate } from '@photo-organizer/library';
 import { extractMetadata } from './metadata.ts';
 import { PhotosLibrarySource } from '@photo-organizer/library';
@@ -93,7 +93,7 @@ test('iCloud 에서 사라져도 관리 폴더의 파일은 남는다', async (t
   const p = plans.propose(originals)!;
   plans.approve(p.planId, SYNC.approvalWord);
   await run(p.planId);
-  store.applyScan({ assets: [], albums: [], albumIds: [], albumItems: new Set() }, () => { throw new Error('unused'); });
+  store.applyScan({ assets: [], albums: [], otherAlbums: [], albumPaths: [], albumIds: [], albumItems: new Set() }, () => { throw new Error('unused'); });
   assert.ok(photo(1).missing_since);
   assert.ok(existsSync(photo(1).managed_path!));
 });
@@ -118,6 +118,20 @@ test('관리 폴더는 iCloud 앨범과 같은 구조가 되고, 앨범을 옮�
   assert.deepEqual(tree(), ['2024/2024 등산:1', '2024/2024 등산:2']);
   assert.ok(existsSync(photo(2).managed_path!));
   assert.equal(plans.propose(originals), null);
+});
+test('연도 폴더 밖의 앨범과 빈 앨범은 사진 앱 순서로 보이지만 동기화하지 않는다', async (t) => {
+  const { lib, store, scan, plans, originals, run, tree } = await setup(t, [{ n: 1, utc: day }, { n: 2, utc: day }]);
+  lib.setAlbums({ 1: ['2024/2024 등산', '가족/제주'], 2: ['고른 사진', '2024/2024 전시'] });
+  lib.addEmptyAlbum('빈 앨범'); lib.moveAlbumFirst('고른 사진'); lib.moveAlbumFirst('2024/2024 전시'); await scan();
+  assert.deepEqual(readAlbums(store).map((a) => [a.path, a.count]), [['고른 사진', 1], ['2024/2024 전시', 1], ['2024/2024 등산', 1], ['가족/제주', 1], ['빈 앨범', 0]]);
+  assert.deepEqual(readPhotos(store, { album: '고른 사진', offset: 0 }).items.map((p) => p.id), [id(2)]);
+  lib.sortByCreated('2024'); await scan();
+  assert.deepEqual(readAlbums(store).slice(1, 3).map((a) => a.path), ['2024/2024 등산', '2024/2024 전시']);
+  const p = plans.propose(originals)!; plans.approve(p.planId, SYNC.approvalWord); await run(p.planId);
+  assert.deepEqual(tree(), ['2024/2024 등산:1', '2024/2024 전시:2']);
+  assert.equal(plans.propose(originals), null);
+  lib.hide(2); await scan();
+  assert.equal(readAlbums(store)[0]!.count, 0);
 });
 test('연도 폴더를 못 찾으면 폴더를 비우지 않는다', async (t) => {
   const { lib, scan, plans, originals, run, tree } = await setup(t, [{ n: 1, utc: day, albums: ['2024/2024 등산'] }]);

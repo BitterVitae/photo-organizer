@@ -1,19 +1,21 @@
 import { z } from 'zod';
-import { LIMITS, SCHEDULE, THEMES, type Theme } from '@photo-organizer/foundation';
+import { type Language, LANGUAGES, LIMITS, SCHEDULE, THEMES, type Theme } from '@photo-organizer/foundation';
 import type { CommandName, Commands } from './commands.ts';
+import { SYSTEM_TIMEZONE } from './cron.ts';
+import { CUSTOM_STRATEGY, GROUPING_RULE, LAYOUT_RULE } from './custom.ts';
+import { JOBS, MISFIRES, OVERLAPS, PROFILES } from './schedule.ts';
 
 export const PHOTO_ID = /^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$/;
 const eventId = z.uuid(), photoIds = z.array(z.string().regex(PHOTO_ID)).min(1).max(LIMITS.selection);
 const none = z.strictObject({});
 const plan = z.strictObject({ planId: z.int().positive() });
-const rule = z.strictObject({
-  action: z.enum(['check', 'sync']), every: z.enum(['hours', 'week']), on: z.boolean(),
-  hours: z.int().refine((h) => (SCHEDULE.hours as readonly number[]).includes(h)),
-  days: z.array(z.int().min(0).max(6)).min(1).max(7), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
-});
+const keys = <T extends object>(table: T) => z.enum(Object.keys(table) as [keyof T & string, ...(keyof T & string)[]]);
+const timezone = z.string().refine((zone) => { try { return zone === SYSTEM_TIMEZONE || Boolean(new Intl.DateTimeFormat('en', { timeZone: zone })); } catch { return false; } });
+/** 식이 맞는지는 저장할 때 읽어 보고 어디가 틀렸는지 알려 준다. */
+const rule = z.strictObject({ job: keys(JOBS), cron: z.string().min(1).max(SCHEDULE.cronLength), timezone, on: z.boolean(), overlap: keys(OVERLAPS), misfire: keys(MISFIRES) });
 
 export const PARSERS: { [N in CommandName]: z.ZodType<Commands[N]['args']> } = {
-  getOverview: none, listAlbums: none, listPlans: none, getJob: none, collect: none, analyze: none, exportAlbums: none, syncNew: none, getQuickSync: none, listSchedules: none, getClassification: none,
+  getOverview: none, listAlbums: none, listPlans: none, getJob: none, collect: none, analyze: none, exportAlbums: none, syncNew: none, getQuickSync: none, listSchedules: none, listRuns: none, getScheduler: none, getStrategies: none, getLanguage: none, getClassification: none,
   listPhotos: z.strictObject({ album: z.string().min(1).optional(), eventId: eventId.optional(),
     theme: z.enum(Object.keys(THEMES) as [Theme, ...Theme[]]).optional(), unassigned: z.literal(true).optional(), offset: z.int().nonnegative() }),
   listEvents: z.strictObject({ category: z.string().min(1).optional() }),
@@ -26,6 +28,12 @@ export const PARSERS: { [N in CommandName]: z.ZodType<Commands[N]['args']> } = {
   saveSchedule: z.strictObject({ scheduleId: z.int().positive().optional(), rule }),
   setScheduleOn: z.strictObject({ scheduleId: z.int().positive(), on: z.boolean() }),
   deleteSchedule: z.strictObject({ scheduleId: z.int().positive() }),
+  runSchedule: z.strictObject({ scheduleId: z.int().positive() }),
+  addProfile: z.strictObject({ profile: keys(PROFILES) }),
+  setScheduler: z.strictObject({ paused: z.boolean().optional(), heavyOnBattery: z.boolean().optional() }),
+  setStrategies: z.strictObject({ classifier: z.string().min(1), layout: z.string().min(1), regroup: z.boolean().optional() }),
+  addStrategy: z.strictObject({ strategy: CUSTOM_STRATEGY }), deleteStrategy: z.strictObject({ id: z.uuid() }), previewLayout: z.strictObject({ rule: LAYOUT_RULE }), previewGrouping: z.strictObject({ rule: GROUPING_RULE }), getConditionHints: none,
+  setLanguage: z.strictObject({ to: z.enum(['system', ...Object.keys(LANGUAGES) as Language[]]) }),
   addCategory: z.strictObject({ name: z.string().trim().min(1).max(LIMITS.categoryName) }),
   createPlan: z.strictObject({ limit: z.int().positive().optional() }),
   requestApproval: plan, resumePlan: plan, cancelPlan: plan,

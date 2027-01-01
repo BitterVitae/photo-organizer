@@ -29,9 +29,9 @@ export type SourceAsset = {
   labels: Label[];
 };
 
-export type AlbumEntry = { photoId: string; /** `2024/등산/…` 처럼 연도 폴더부터의 경로 */ albumPath: string };
-/** albums 가 null 이면 연도 폴더를 하나도 찾지 못한 것이다. '앨범이 비었다'와 구분한다. */
-export type SourceLibrary = { assets: SourceAsset[]; albums: AlbumEntry[] | null; /** 사진 앱에 지금 있는 모든 앨범의 id(연도 폴더 밖 포함) */ albumIds: string[]; /** 그 앨범들에 든 사진. `앨범id 사진id`(albumItemKey) */ albumItems: Set<string> };
+export type AlbumEntry = { photoId: string; /** `2024/등산/…` 처럼 맨 위 폴더부터의 경로 */ albumPath: string };
+/** albums 는 관리 폴더가 따라가는 연도 폴더 안의 앨범이다. null 이면 연도 폴더를 하나도 찾지 못한 것이다. '앨범이 비었다'와 구분한다. */
+export type SourceLibrary = { assets: SourceAsset[]; albums: AlbumEntry[] | null; /** 연도 폴더 밖의 앨범. 화면에만 보이고 동기화하지 않는다 */ otherAlbums: AlbumEntry[]; /** 모든 앨범의 경로. 사진 앱에 놓인 순서이고 빈 앨범도 있다 */ albumPaths: string[]; /** 사진 앱에 지금 있는 모든 앨범의 id(연도 폴더 밖 포함) */ albumIds: string[]; /** 그 앨범들에 든 사진. `앨범id 사진id`(albumItemKey) */ albumItems: Set<string> };
 export const albumItemKey = (albumId: string, photoId: string): string => `${albumId.split('/')[0]} ${photoId}`;
 
 /** 사진을 읽어 오는 곳. 읽기만 하며 쓰기·삭제 메서드를 두지 않는다. */

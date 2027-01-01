@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, join, resolve, sep } from 'node:path';
-import { GATEWAY, LIMITS } from '@photo-organizer/foundation';
+import { GATEWAY, LIMITS, t } from '@photo-organizer/foundation';
 import type { Host } from './host.ts';
 
 export type Gateway = { url: string; close(): Promise<void> };
@@ -34,7 +34,7 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
   let size = 0;
   for await (const chunk of req as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > LIMITS.requestBytes) throw new Error('요청이 너무 큽니다.');
+    if (size > LIMITS.requestBytes) throw new Error(t`요청이 너무 큽니다.`);
     chunks.push(chunk);
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -49,25 +49,26 @@ export async function startGateway(host: Host, options: { token: string; staticD
     const send = (status: number, type: string, body: string | Uint8Array) => { res.writeHead(status, { ...HEADERS, 'Content-Type': type }); res.end(body); };
     const json = (status: number, value: unknown) => send(status, 'application/json; charset=utf-8', JSON.stringify(value));
     // 다른 사이트가 DNS 를 바꿔 접근하는 것(Host)과 다른 사이트의 요청(Origin)을 막는다.
-    if (!origins.includes(`http://${req.headers.host}`)) return json(403, { ok: false, message: '허용되지 않은 주소입니다.' });
-    if (req.headers.origin !== undefined && !origins.includes(req.headers.origin)) return json(403, { ok: false, message: '허용되지 않은 사이트입니다.' });
+    if (!origins.includes(`http://${req.headers.host}`)) return json(403, { ok: false, message: t`허용되지 않은 주소입니다.` });
+    if (req.headers.origin !== undefined && !origins.includes(req.headers.origin)) return json(403, { ok: false, message: t`허용되지 않은 사이트입니다.` });
     const path = new URL(req.url ?? '/', origins[0]).pathname;
 
     if (path.startsWith('/api/')) {
-      if (!authorized(req, options.token)) return json(401, { ok: false, message: '접속 주소의 토큰이 올바르지 않습니다.' });
+      if (!authorized(req, options.token)) return json(401, { ok: false, message: t`접속 주소의 토큰이 올바르지 않습니다.` });
       if (req.method === 'POST' && path === GATEWAY.callPath) {
         const body = await readBody(req).catch(() => null) as { name?: unknown; args?: unknown } | null;
-        return body ? json(200, await host.handle(body.name, body.args)) : json(400, { ok: false, message: '요청을 읽을 수 없습니다.' });
+        return body ? json(200, await host.handle(body.name, body.args)) : json(400, { ok: false, message: t`요청을 읽을 수 없습니다.` });
       }
-      if (req.method === 'GET' && path.startsWith(GATEWAY.thumbnailPath)) {
-        const image = await host.thumbnail(path.slice(GATEWAY.thumbnailPath.length));
-        return image ? send(200, 'image/jpeg', image) : json(404, { ok: false, message: '미리보기가 없습니다.' });
+      const small = path.startsWith(GATEWAY.thumbnailPath);
+      if (req.method === 'GET' && (small || path.startsWith(GATEWAY.previewPath))) {
+        const image = small ? await host.thumbnail(path.slice(GATEWAY.thumbnailPath.length)) : await host.preview(path.slice(GATEWAY.previewPath.length));
+        return image ? send(200, 'image/jpeg', image) : json(404, { ok: false, message: t`미리보기가 없습니다.` });
       }
-      return json(404, { ok: false, message: '없는 주소입니다.' });
+      return json(404, { ok: false, message: t`없는 주소입니다.` });
     }
     const file = resolve(join(root, decodeURIComponent(path === '/' ? '/index.html' : path)));
     const data = req.method === 'GET' && file.startsWith(root + sep) ? await readFile(file).catch(() => null) : null;
-    return data ? send(200, TYPES[extname(file)] ?? 'application/octet-stream', data) : send(404, 'text/plain; charset=utf-8', '없는 페이지입니다.');
+    return data ? send(200, TYPES[extname(file)] ?? 'application/octet-stream', data) : send(404, 'text/plain; charset=utf-8', t`없는 페이지입니다.`);
   }
 
   const server = createServer((req, res) => {

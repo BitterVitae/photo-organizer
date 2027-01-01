@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import type { AlbumLayout, AnalysisPhoto, PhotoClassifier } from '@photo-organizer/api';
+import type { AlbumItem, AlbumLayout, AnalysisPhoto, LayoutPart, PhotoClassifier } from '@photo-organizer/api';
 import { LIMITS } from '@photo-organizer/foundation';
 import { PhotosLibrarySource, resolveCaptureDate } from '@photo-organizer/library';
 import { FakeLibrary, id, type FakeAsset } from '@photo-organizer/library/testing';
-import { Events, readPhotos, Store, SyncPlans } from '@photo-organizer/store';
+import { Events, readPhotos, Store, SyncPlans, albumPaths, customLayout, eventLayout, monthLayout, nestedLayout, yearCategoryLayout } from '@photo-organizer/store';
 import { classify } from './classify.ts';
 import { extractMetadata } from './metadata.ts';
 
@@ -63,10 +63,10 @@ test('확정한 사건은 연도/카테고리/날짜와 이름으로 나뉘고, 
   assert.deepEqual(paths(), []);
 });
 test('카테고리를 추가해 사건에 쓸 수 있다', async (t) => {
-  const { events, travel } = await setup(t), { code } = events.addCategory('출장');
+  const { events, travel } = await setup(t), { code } = events.addCategory('결혼식');
   events.edit(travel()[0]!.eventId, { category: code });
-  assert.equal(events.list(code)[0]!.categoryName, '출장');
-  assert.throws(() => events.addCategory('출장'), /이미 있는/);
+  assert.equal(events.list(code)[0]!.categoryName, '결혼식');
+  assert.throws(() => events.addCategory('결혼식'), /이미 있는/);
   assert.throws(() => events.edit(events.list(code)[0]!.eventId, { category: 'NOPE' }), /없는 카테고리/);
 });
 test('상태가 다른 사건은 합치지 않고, 확정한 사건을 나누면 둘 다 확정이다', async (t) => {
@@ -156,4 +156,28 @@ test('분류 전략을 바꿔 끼울 수 있고, 사진을 빠뜨리거나 겹�
   classify(events, custom((p) => [all(p)]));
   assert.deepEqual(events.list().map((e) => [e.title, e.count]), [['전부', 8]]);
   assert.equal((store.db.prepare('SELECT rules_version v FROM events').get() as { v: string }).v, 'custom-1');
+});
+test('여러 날 사건은 날짜마다, 사건 폴더 안에 날짜마다, 앨범 하나, 월별로 둘 수 있다', () => {
+  const trip = { category: { code: 'BUSINESS', name: '출장' }, title: '부산 출장', startDate: '2026-12-31', endDate: '2027-01-02', collective: false, theme: null };
+  const at = (layout: AlbumLayout, photoDate: string, more = {}) => albumPaths(layout, { ...trip, photoDate, ...more });
+  assert.deepEqual([at(yearCategoryLayout, '2026-12-31'), at(yearCategoryLayout, '2027-01-02')], [['2026/출장/12-31 부산 출장'], ['2027/출장/01-02 부산 출장']]);
+  assert.deepEqual([at(nestedLayout, '2026-12-31'), at(nestedLayout, '2027-01-02')], [['2026/출장/12-31 부산 출장/12-31'], ['2026/출장/12-31 부산 출장/2027-01-02']]);
+  assert.deepEqual([at(eventLayout, '2026-12-31'), at(eventLayout, '2027-01-02')], [['2026/출장/12-31 부산 출장'], ['2026/출장/12-31 부산 출장']]);
+  assert.deepEqual(at(monthLayout, '2027-01-02', { theme: 'FOOD' }), ['2027/01월/출장', '2027/01월/맛집·음식']);
+  for (const layout of [nestedLayout, eventLayout]) {
+    assert.deepEqual(at(layout, '2026-12-31', { endDate: '2026-12-31', theme: 'FOOD' }), ['2026/출장/12-31 부산 출장', '2026/맛집·음식/12월'], '하루짜리는 기본 구성과 같다');
+    assert.deepEqual(at(layout, '2026-12-31', { collective: true }), ['2026/출장/12월']);
+    assert.deepEqual(at(layout, '2026-12-31', { startDate: null, endDate: null }), ['2026/출장/12-31 부산 출장']);
+  }
+});
+test('직접 고른 단계는 같은 뜻의 기본 구성과 결과가 같고, 이름 없는 사건도 둘 곳이 있다', () => {
+  const trip: AlbumItem = { category: { code: 'BUSINESS', name: '출장' }, title: '부산 출장', startDate: '2026-12-31', endDate: '2027-01-02', collective: false, photoDate: '2027-01-02', theme: 'FOOD' };
+  const daily: AlbumItem = { ...trip, category: { code: 'DAILY', name: '일상' }, title: '', startDate: '2026-12-01', endDate: '2026-12-31', collective: true, photoDate: '2026-12-05' };
+  const items = [trip, { ...trip, photoDate: '2026-12-31' }, { ...trip, endDate: '2026-12-31', photoDate: '2026-12-31' }, daily, { ...trip, startDate: null, endDate: null }, { ...trip, photoDate: null }];
+  const made = (...levels: LayoutPart[]) => customLayout({ levels, themes: true }), at = (layout: AlbumLayout, item: AlbumItem) => albumPaths(layout, { ...item, theme: null });
+  for (const [mine, built] of [[made('category', 'eventDay'), yearCategoryLayout], [made('category', 'event'), eventLayout], [made('category', 'event', 'date'), nestedLayout], [made('month', 'category'), monthLayout]] as const)
+    for (const item of items) assert.deepEqual(albumPaths(mine, item), albumPaths(built, item), JSON.stringify(item));
+  assert.deepEqual([at(made('event'), daily), at(made('month', 'event'), daily), at(made('category', 'month', 'event'), daily), at(made('category', 'date'), daily)], [['2026/일상'], ['2026/12월/일상'], ['2026/일상/12월'], ['2026/일상/12-05']]);
+  assert.deepEqual(at(made('month', 'event'), trip), ['2026/12월/12-31 부산 출장'], '한 사건은 시작한 달에 모은다');
+  assert.deepEqual(albumPaths(customLayout({ levels: ['category'], themes: false }), trip), ['2027/출장']);
 });

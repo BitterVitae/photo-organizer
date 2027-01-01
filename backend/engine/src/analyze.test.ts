@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AIRPORT_PLACE, ANALYSIS, CONFIDENCE_BANDS, GROUND_HUB_PLACE, NOT_HUB_PLACE } from '@photo-organizer/foundation';
+import { AIRPORT_PLACE, ANALYSIS, CONFIDENCE_BANDS, GROUND_HUB_PLACE, NOT_HUB_PLACE, placesMatching } from '@photo-organizer/foundation';
 import type { AnalysisPhoto } from '@photo-organizer/api';
 import { analyze } from './analyze.ts';
 
@@ -213,8 +213,10 @@ test('마지막 날을 전시로 보내도 돌아오는 역은 여행이다', ()
   assert.equal(run(day('2026-06-16', BUSAN), day('2026-06-17', BUSAN, [10]), show, [station]).of(station).category, 'TRAVEL_DOMESTIC');
 });
 test('출발·도착 지점의 이름만 알아본다', () => {
-  const kind = (x: string) => NOT_HUB_PLACE.test(x) ? null : AIRPORT_PLACE.test(x) ? 'air' : GROUND_HUB_PLACE.test(x) ? 'ground' : null;
+  const kind = (x: string, country = '대한민국') => { const p = { country, places: [x] }; return placesMatching(p, AIRPORT_PLACE, NOT_HUB_PLACE).length ? 'air' : placesMatching(p, GROUND_HUB_PLACE, NOT_HUB_PLACE).length ? 'ground' : null; };
   for (const x of ['인천국제공항', '인천공항 제1여객터미널', '인천공항제1여객터미널', '제주공항국내선', '김포공항(국내선)', 'Narita Airport']) assert.equal(kind(x), 'air', x);
   for (const x of ['동서울터미널', '서울고속버스터미널', '목포연안여객선터미널', '시외버스공용터미널', '죽암휴게소']) assert.equal(kind(x), 'ground', x);
-  for (const x of ['롯데몰 김포공항', '인천국제공항철도', '인천국제공항고속도로', '인천공항1터미널역', '김포공항역', '공항시장', '공항동', '고속터미널 지하상가', '고속터미널(경부선)역', '버스터미널사거리', 'Airport Hotel', '서울역']) assert.equal(kind(x), null, x);
+  for (const x of ['롯데몰 김포공항', '인천국제공항철도', '인천국제공항고속도로', '인천공항1터미널역', '김포공항역', '공항시장', '공항동', '고속터미널 지하상가', '고속터미널(경부선)역', '버스터미널사거리', 'Airport Hotel', '서울역', 'Central Bus Terminal']) assert.equal(kind(x), null, x);
+  const en = (x: string) => kind(x, 'South Korea');
+  assert.deepEqual(['Incheon International Airport', 'Seoul Express Bus Terminal', 'Gimpo International Airport Station', 'Express Bus Terminal Station'].map(en), ['air', 'ground', null, null]);
 });

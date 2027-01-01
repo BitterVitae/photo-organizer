@@ -1,4 +1,4 @@
-import { SYNC } from '@photo-organizer/foundation';
+import { SYNC, t } from '@photo-organizer/foundation';
 import { runPhotosScript } from './photos-app.ts';
 
 /** iCloud 에만 있는 원본을 받아 folder 에 저장한다. */
@@ -18,6 +18,6 @@ export class PhotosAppExporter implements OriginalExporter {
   readonly #library: string;
   constructor(library: string) { this.#library = library; }
   async export(photoId: string, folder: string): Promise<void> {
-    await runPhotosScript(this.#library, SCRIPT, [photoId, folder], '사진 앱에서 원본을 받지 못했습니다.');
+    await runPhotosScript(this.#library, SCRIPT, [photoId, folder], t`사진 앱에서 원본을 받지 못했습니다.`);
   }
 }

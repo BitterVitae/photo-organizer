@@ -4,6 +4,6 @@
   "private": true,
   "type": "module",
   "description": "명령 표, 인자 검증, 주고받는 타입",
-  "exports": { ".": "./src/index.ts", "./commands": "./src/commands.ts", "./plan": "./src/plan.ts", "./event": "./src/event.ts", "./schedule": "./src/schedule.ts" },
+  "exports": { ".": "./src/index.ts", "./commands": "./src/commands.ts", "./album": "./src/album.ts", "./custom": "./src/custom.ts", "./plan": "./src/plan.ts", "./event": "./src/event.ts", "./schedule": "./src/schedule.ts", "./cron": "./src/cron.ts" },
   "dependencies": { "@photo-organizer/foundation": "workspace:*", "zod": "^4.6.7" }
 }

@@ -1,4 +1,4 @@
-import type { Theme } from '@photo-organizer/foundation';
+import type { Language, Theme } from '@photo-organizer/foundation';
 
 export type PlanStatus = 'proposed' | 'approved' | 'done' | 'cancelled';
 /** 같은 이유로 실패한 것끼리 묶은 개수 */
@@ -11,7 +11,7 @@ export type PlanSummary = {
 };
 export type StatusGroup = { name: string; rows: { label: string; count: number }[] };
 export type Overview = { total: number; saved: number; cloudOnly: number; /** Mac 에 있는데 내용을 확인하지 못해 계획에서 빠지는 사진 */ unverified: number; lastCollectedAt: string | null; groups: StatusGroup[] };
-export type AlbumInfo = { path: string; count: number };
+export type AlbumInfo = { path: string; count: number; /** 든 사진이 달라지면 바뀌는 값 */ mark: number };
 export type PhotoItem = {
   id: string; /** 사건 배정 이유. 배정 전이면 null */ reason: string | null; theme: Theme | null; capturedLocal: string | null; place: string | null;
   isVideo: boolean; isScreenshot: boolean; cloudOnly: boolean; saved: boolean;
@@ -19,8 +19,11 @@ export type PhotoItem = {
 export type PhotoPage = { total: number; items: PhotoItem[] };
 /** 확인 창 생략. available 은 Mac 앱에서만 참이고, 웹과 터미널은 on 이어도 늘 확인받는다. */
 export type QuickSync = { available: boolean; on: boolean };
+/** setting 이 system 이면 Mac 의 언어를 따른다. */
+export type LanguageSetting = 'system' | Language;
+export type LanguageState = { setting: LanguageSetting; language: Language };
 export type JobState = {
-  kind: 'idle' | 'collect' | 'analyze' | 'albums' | 'confirm' | 'sync';
+  kind: 'idle' | 'collect' | 'analyze' | 'albums' | 'confirm' | 'sync' | 'maintain';
   done: number; total: number; failed: number;
   /** 끝난 작업 수. 화면이 보는 사이에 시작하고 끝난 작업도 알아차리게 한다. */
   finished: number;

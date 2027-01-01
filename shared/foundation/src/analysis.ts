@@ -1,8 +1,9 @@
 import { DATE_CONFIDENCE } from './defaults.ts';
+import { msg } from './i18n.ts';
 
 /** 사건 분석의 기준값·분류·라벨 묶음. 바꾸면 version 을 올려 어떤 기준으로 나온 결과인지 남긴다. */
 export const ANALYSIS = {
-  version: 'rules-4',
+  version: 'rules-5',
   /** 자정을 넘긴 활동을 같은 날로 보려고 하루의 시작을 늦춘다. */
   dayStartHour: 4,
   /** 날짜 신뢰도가 이 값 이하면 날짜를 모르는 것으로 본다(DATE_CONFIDENCE.conflict). */
@@ -37,7 +38,8 @@ export const ANALYSIS = {
   dayTripMin: 4,
   /** 여행에서 등산 말고 다른 사진이 이보다 적으면 등산 하나로 본다. */
   tripOtherShare: 0.3,
-  domestic: ['대한민국', '북한'],
+  /** 이 나라 사진이 있으면 이 묶음이 국내다. 없으면 가장 여러 날 사진을 찍은 나라가 국내다. */
+  domestic: ['대한민국', '북한', 'South Korea', 'North Korea'],
   /** 기본 카메라가 아니어도 직접 찍은 것으로 보는 앱 */
   ownApps: ['com.cream.world.qcamera', 'gov.uljugun.yeongnam-alps'],
   /** 일행이 사진을 보내 주는 앱 */
@@ -50,21 +52,33 @@ export const ANALYSIS = {
 
 /** 신뢰도 구간(명세 8.2) */
 export const CONFIDENCE_BANDS = [
-  { min: 0.9, label: '자동 분류 후보' }, { min: 0.7, label: '승인 필요' }, { min: 0.5, label: '직접 확인 필요' }, { min: 0, label: '미분류' },
+  { min: 0.9, label: msg('자동 분류 후보') }, { min: 0.7, label: msg('승인 필요') }, { min: 0.5, label: msg('직접 확인 필요') }, { min: 0, label: msg('미분류') },
 ] as const;
 
 /** 처음 설치할 때 넣는 카테고리. 사용자가 더 추가할 수 있다. */
 export const CATEGORIES = {
-  TRAVEL_ABROAD: '해외여행', TRAVEL_DOMESTIC: '국내여행', HIKING: '등산', EXHIBITION: '전시', PERFORMANCE: '공연',
-  DAILY: '일상', CAPTURE: '캡처', RECEIVED: '받은 사진', UNKNOWN: '미분류',
+  TRAVEL_ABROAD: msg('해외여행'), TRAVEL_DOMESTIC: msg('국내여행'), HIKING: msg('등산'), EXHIBITION: msg('전시'), PERFORMANCE: msg('공연'),
+  BUSINESS: msg('출장'), OUTING: msg('나들이'),
+  DAILY: msg('일상'), CAPTURE: msg('캡처'), RECEIVED: msg('받은 사진'), UNKNOWN: msg('미분류'),
 } as const;
 export type CategoryCode = keyof typeof CATEGORIES;
 
 /** 사건마다가 아니라 한 달에 한 앨범으로 모으는 카테고리 */
 export const MONTHLY: readonly string[] = ['DAILY', 'CAPTURE', 'RECEIVED'] satisfies CategoryCode[];
 
+/** 사진 묶기 전략의 기준값 */
+export const GROUPING = {
+  /** 사진 사이가 이만큼 벌어지면 다른 일로 본다. */ sessionMs: 3 * 3_600_000,
+  /** 하루에 이만큼 찍었으면 나들이로 본다. */ busyPhotos: 20,
+  /** 이 날수 안에 같은 지역에서 또 찍었으면 이어진 방문이다. */ regionGapDays: 2,
+  /** 이 날수 안에 다시 떠나면 이어진 여행이다. */ joinGapDays: 3, titlePlaces: 3,
+} as const;
+
+/** 사용자가 직접 만드는 정리 방식의 값 범위. 규칙과 조건의 개수는 제한하지 않는다. hints 는 화면에서 골라 쓰게 보여 줄 이름의 수 */
+export const CUSTOM = { name: 30, text: 80, maxJoinDays: 30, maxSessionHours: 24, maxPhotos: 500, hints: 500 } as const;
+
 export const THEMES = {
-  FOOD: '맛집·음식', DOCUMENT: '문서·글', ANIMAL: '동물', FASHION: '패션·인물', NATURE: '자연풍경', CITY: '도시·건축', VEHICLE: '차량', ART: '그림·이미지', OTHER: '기타',
+  FOOD: msg('맛집·음식'), DOCUMENT: msg('문서·글'), ANIMAL: msg('동물'), FASHION: msg('패션·인물'), NATURE: msg('자연풍경'), CITY: msg('도시·건축'), VEHICLE: msg('차량'), ART: msg('그림·이미지'), OTHER: msg('기타'),
 } as const;
 export type Theme = keyof typeof THEMES;
 
@@ -74,34 +88,63 @@ export const THEME_ALBUMS: readonly Theme[] = ['FOOD'];
 /** 일행이 보내 준 사진으로 볼 만한 내용 */
 export const COMPANION_THEMES: readonly Theme[] = ['NATURE', 'FASHION'];
 
-/** 위에서부터 먼저 맞는 테마를 쓴다. min 은 필요한 라벨 수 */
+/**
+ * 사진 앱은 장면 이름을 Mac 의 언어로 저장한다. 한국어 뒤의 영어 이름은 macOS 의 장면 이름표(scenetaxonomy)에서 같은 항목을 찾아 적었다.
+ * 위에서부터 먼저 맞는 테마를 쓴다. min 은 필요한 라벨 수
+ */
 export const THEME_RULES: readonly { theme: Theme; min: number; labels: readonly string[] }[] = [
-  { theme: 'FOOD', min: 1, labels: ['음식', '요리', '식사', '식기', '접시', '그릇', '수프', '스낵', '패스트푸드', '구운 음식', '브런치', '고기', '야채', '음료', '점심 식사', '저녁 식사'] },
-  { theme: 'DOCUMENT', min: 1, labels: ['손글씨', '영수증', '인쇄물'] },
-  { theme: 'ANIMAL', min: 1, labels: ['동물', '포유동물', '고양이', '고양잇과', '개'] },
-  { theme: 'FASHION', min: 2, labels: ['신발', '슈즈', '스니커즈', '재킷', '청바지', '모자', '야구 모자', '외투', '겉옷', '선글라스', '돈지갑', '옷', '사람'] },
-  { theme: 'NATURE', min: 1, labels: ['산', '능선', '산맥', '바다', '해안', '연안', '대양', '호수', '폭포', '꽃', '만개', '일몰', '일출', '노을', '황혼', '숲', '삼림 지대', '단풍 나무', '초원', '섬', '야자수 나무', '저수지'] },
-  { theme: 'CITY', min: 1, labels: ['도시', '도시 풍경', '도시 지역', '건물', '고층 건물', '스카이라인', '시내', '번화가', '골목', '궁전', '성', '기념관', '도시 광장', '가게 앞', '마을', '다리'] },
-  { theme: 'VEHICLE', min: 1, labels: ['자동차', '차량', '차', '오토바이', '자전거'] },
-  { theme: 'ART', min: 1, labels: ['예술', '현대 미술', '그림', '드로잉', '조각상', '수채화', '스케치', '액자'] },
-  { theme: 'FASHION', min: 1, labels: ['사람', '옷'] },
+  { theme: 'FOOD', min: 1, labels: ['음식', '요리', '식사', '식기', '접시', '그릇', '수프', '스낵', '패스트푸드', '구운 음식', '브런치', '고기', '야채', '음료', '점심 식사', '저녁 식사',
+    'Food', 'Dish', 'Meal', 'Tableware', 'Plate', 'Bowl', 'Soup', 'Snack', 'Fast Food', 'Baked Goods', 'Brunch', 'Meat', 'Vegetable', 'Drink', 'Lunch', 'Dinner', 'Supper'] },
+  { theme: 'DOCUMENT', min: 1, labels: ['손글씨', '영수증', '인쇄물',
+    'Handwriting', 'Receipt', 'Printed Page'] },
+  { theme: 'ANIMAL', min: 1, labels: ['동물', '포유동물', '고양이', '고양잇과', '개',
+    'Animal', 'Mammal', 'Cat', 'Feline', 'Dog'] },
+  { theme: 'FASHION', min: 2, labels: ['신발', '슈즈', '스니커즈', '재킷', '청바지', '모자', '야구 모자', '외투', '겉옷', '선글라스', '돈지갑', '옷', '사람',
+    'Footwear', 'Shoes', 'Sneaker', 'Jacket', 'Jeans', 'Hat', 'Baseball Hat', 'Coat', 'Outerwear', 'Sunglasses', 'Purse', 'Clothing', 'People'] },
+  { theme: 'NATURE', min: 1, labels: ['산', '능선', '산맥', '바다', '해안', '연안', '대양', '호수', '폭포', '꽃', '만개', '일몰', '일출', '노을', '황혼', '숲', '삼림 지대', '단풍 나무', '초원', '섬', '야자수 나무', '저수지',
+    'Mountain', 'Ridge', 'Mountain Range', 'Sea', 'Shore', 'Coast', 'Ocean', 'Lake', 'Waterfall', 'Flower', 'Blossoms', 'Blossom', 'Sunset', 'Sunrise', 'Afterglow', 'Dusk', 'Forest', 'Woodland', 'Maple Tree', 'Grassland', 'Island', 'Palm Tree', 'Reservoir'] },
+  { theme: 'CITY', min: 1, labels: ['도시', '도시 풍경', '도시 지역', '건물', '고층 건물', '스카이라인', '시내', '번화가', '골목', '궁전', '성', '기념관', '도시 광장', '가게 앞', '마을', '다리',
+    'City', 'Cityscape', 'Urban Area', 'Building', 'Skyscraper', 'Skyline', 'Downtown', 'Alley', 'Palazzo', 'Castle', 'Monument', 'City Square', 'Storefront', 'Town', 'Bridge'] },
+  { theme: 'VEHICLE', min: 1, labels: ['자동차', '차량', '차', '오토바이', '자전거',
+    'Automobile', 'Vehicle', 'Car', 'Motorcycle', 'Bicycle'] },
+  { theme: 'ART', min: 1, labels: ['예술', '현대 미술', '그림', '드로잉', '조각상', '수채화', '스케치', '액자',
+    'Art', 'Modern Art', 'Painting', 'Drawing', 'Statue', 'Watercolor', 'Sketch', 'Picture Frame'] },
+  { theme: 'FASHION', min: 1, labels: ['사람', '옷',
+    'People', 'Clothing'] },
 ];
 
 export const ACTIVITY_LABELS = {
-  hiking: ['하이킹'],
-  mountain: ['산', '능선', '산맥', '산꼭대기'],
-  hikingScene: ['하이킹', '하이킹 장비', '등산', '산', '능선', '산맥', '산악 지대', '산꼭대기', '고지', '아레트', '육괴', '골짜기', '트레일'],
-  exhibition: ['박물관', '미술관', '갤러리'],
-  performance: ['공연', '콘서트'],
-  airport: ['공항'],
-  station: ['기차역'],
-  subway: ['시내 철도'],
+  hiking: ['하이킹',
+    'Hiking'],
+  mountain: ['산', '능선', '산맥', '산꼭대기',
+    'Mountain', 'Ridge', 'Mountain Range', 'Summit'],
+  hikingScene: ['하이킹', '하이킹 장비', '등산', '산', '능선', '산맥', '산악 지대', '산꼭대기', '고지', '아레트', '육괴', '골짜기', '트레일',
+    'Hiking', 'Hiking Equipment', 'Mountaineering', 'Mountain', 'Ridge', 'Mountain Range', 'Highland', 'Summit', 'Fell', 'Arête', 'Massif', 'Valley', 'Trail'],
+  exhibition: ['박물관', '미술관', '갤러리',
+    'Museum', 'Art Gallery'],
+  performance: ['공연', '콘서트',
+    'Performance', 'Concert'],
+  airport: ['공항',
+    'Airport'],
+  station: ['기차역',
+    'Train Station'],
+  subway: ['시내 철도',
+    'Tramway'],
 } as const;
+/**
+ * 장소 이름의 규칙. 한국어 Mac 에서도 상호는 영어로 남아 있어(예: 카페 이름의 Gallery), en 은 나라 이름까지 영어인 사진에만 쓴다.
+ */
+export type PlaceName = { ko: RegExp; en: RegExp };
+/** 규칙에 맞는 장소 이름. except 에 맞는 것은 뺀다. */
+export const placesMatching = (p: { country: string | null; places: readonly string[] }, { ko, en }: PlaceName, except?: PlaceName): string[] => {
+  const english = p.country !== null && !/[가-힣]/.test(p.country), match = (rule: PlaceName, x: string) => rule.ko.test(x) || (english && rule.en.test(x));
+  return p.places.filter((x) => match({ ko, en }, x) && !(except && match(except, x)));
+};
 /** 이름에 이 말이 있으면 전시 장소로 본다. */
-export const EXHIBITION_PLACE = /미술관|박물관|갤러리/;
+export const EXHIBITION_PLACE: PlaceName = { ko: /미술관|박물관|갤러리/, en: /\b(museum|gallery)\b/i };
 /** 출발·도착 지점의 이름. '서울역' 같은 역 이름은 지하철역과 구분할 수 없어 쓰지 않고 사진 앱의 기차역 장면으로만 본다. */
-export const AIRPORT_PLACE = /공항(?=$|[\s\d(,·-]|제\s?\d|여객|국내선|국제선|터미널)|airport/i;
-export const GROUND_HUB_PLACE = /휴게소|터미널|KTX|SRT/;
+export const AIRPORT_PLACE: PlaceName = { ko: /공항(?=$|[\s\d(,·-]|제\s?\d|여객|국내선|국제선|터미널)|airport/i, en: /airport/i };
+export const GROUND_HUB_PLACE: PlaceName = { ko: /휴게소|터미널|KTX|SRT/, en: /\b(bus|ferry|coach) (station|terminal)\b|\b(rest area|service plaza)\b/i };
 /** 이름에 공항·터미널이 들어 있지만 평소에 가는 곳 */
-export const NOT_HUB_PLACE = /(공항|터미널).*역$|시장|몰|마트|아울렛|백화점|호텔|상가|철도|고속도로|사거리|물류|화물|hotel|market|mall/i;
-export const MOUNTAIN_PLACE = /(산|봉|악)$/;
+export const NOT_HUB_PLACE: PlaceName = { ko: /(공항|터미널).*역$|시장|몰|마트|아울렛|백화점|호텔|상가|철도|고속도로|사거리|물류|화물|hotel|market|mall/i, en: /(airport|terminal).*\bstation$/i };
+export const MOUNTAIN_PLACE: PlaceName = { ko: /(산|봉|악)$/, en: /\b(mount|mt\.?|mountain|peak)\b/i };

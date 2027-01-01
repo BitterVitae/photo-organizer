@@ -1,3 +1,4 @@
+import { t } from '@photo-organizer/foundation';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -11,7 +12,7 @@ export async function withLock<T>(file: string, work: () => Promise<T>): Promise
   const db = new DatabaseSync(file);
   try {
     try { db.exec('PRAGMA busy_timeout = 0; BEGIN EXCLUSIVE'); }
-    catch (e) { throw /locked|busy/.test((e as Error).message) ? new Error('다른 창이나 프로그램에서 작업이 진행 중입니다.') : e; }
+    catch (e) { throw /locked|busy/.test((e as Error).message) ? new Error(t`다른 창이나 프로그램에서 작업이 진행 중입니다.`) : e; }
     return await work();
   } finally { db.close(); }
 }

@@ -1,10 +1,13 @@
 // 앱 아이콘 만들기: `pnpm icons`(Electron 으로 실행). 원본은 frontend/desktop/build/icon.svg 하나다.
+import { setLanguage, systemLanguage, t } from '../shared/foundation/src/i18n.ts';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow } from 'electron';
+
+setLanguage(systemLanguage());
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..'), build = join(root, 'frontend/desktop/build');
 const url = `data:image/svg+xml;base64,${readFileSync(join(build, 'icon.svg')).toString('base64')}`;
@@ -29,6 +32,6 @@ async function start() {
   execFileSync('iconutil', ['-c', 'icns', set, '-o', join(build, 'icon.icns')]);
   rmSync(temp, { recursive: true, force: true });
   copyFileSync(join(build, 'icon.svg'), join(root, 'frontend/ui/web/favicon.svg'));
-  console.log('아이콘을 frontend/desktop/build 에 만들었습니다.');
+  console.log(t`아이콘을 frontend/desktop/build 에 만들었습니다.`);
 }
 app.whenReady().then(start).then(() => app.quit(), (e) => { console.error(e); app.exit(1); });

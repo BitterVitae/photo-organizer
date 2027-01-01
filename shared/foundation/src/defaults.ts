@@ -17,6 +17,7 @@ export const PATHS = {
   originalsDir: 'Originals',
   albumsDir: 'Albums',
   stagingDir: '.staging',
+  backupsDir: 'Backups',
   unknownDateDir: 'unknown-date',
 } as const;
 
@@ -40,6 +41,7 @@ export const LIBRARY = {
   rootFolderKind: 3999,
   /** 관리 폴더와 구조를 맞출 사진 앱의 맨 위 폴더. 이름이 연도인 것만 본다. */
   yearFolder: /^\d{4}$/,
+  /** 폴더의 정렬 기준이 '만든 순서'일 때의 값. 나머지는 사용자가 놓은 자리를 따른다. */ sortByCreated: 1,
 } as const;
 
 /** 사진 앱 검색 색인의 분류 번호. 공개 문서가 없어 macOS 15 에서 직접 확인한 값이다. */
@@ -52,6 +54,7 @@ export const LIMITS = {
   exifBatch: 200, hashConcurrency: 4,
   exifOutputBytes: 64 * 1024 * 1024,
   photosPerPage: 120,
+  previewPixels: 2560, previewTimeoutMs: 20_000,
   failureReasons: 5,
   /** 승인 창 하나에서 확정할 사건 수. 이름을 모두 보여 줄 수 있는 만큼만 확정하고 나머지는 다음에 묻는다. */
   approvalTitles: 20,
@@ -64,9 +67,9 @@ export const LIMITS = {
 } as const;
 
 export const SYNC = {
-  /** 승인할 때 사용자가 직접 입력하거나 누르는 말 */
+  /** 승인했다는 표시. 사용자가 누르거나 입력하는 말은 언어마다 달라 확인 창과 터미널에서 이것으로 바꾼다. */
   approvalDialogSeconds: 300,
-  approvalWord: '승인', typedAheadMs: 100,
+  approvalWord: 'approved', typedAheadMs: 100,
   exportTimeoutSeconds: 1800, albumTimeoutSeconds: 600, albumBatch: 100,
   /** 사진 앱이 새 앨범을 보관함에 저장할 때까지 다시 읽어 보는 횟수와 간격 */
   albumSettleTries: 15, albumSettleMs: 2000,
@@ -77,15 +80,24 @@ export const SYNC = {
   progressEvery: 50,
 } as const;
 
-/** 예약 실행. hours 는 고를 수 있는 시간 간격 */
-export const SCHEDULE = { hours: [1, 3, 6, 12], max: 10, tickMs: 30_000 } as const;
-
-export const GATEWAY = {
-  host: '127.0.0.1', port: 47318, tokenBytes: 32, tokenParam: 'token', callPath: '/api/call', thumbnailPath: '/api/thumbnail/',
+/** 예약 실행 */
+export const SCHEDULE = {
+  max: 20, tickMs: 10_000, previews: 5, shownRuns: 20, cronLength: 120, keepBackups: 7,
+  /** 이보다 늦게 시작하면 꺼져 있어 놓친 것으로 본다. */
+  missedMs: 10 * 60_000,
+  /** 실패했을 때 다시 해 보기까지 기다리는 시간 */
+  retryMs: [60_000, 5 * 60_000, 15 * 60_000],
+  keepRunsMs: 365 * 86_400_000,
+  /** 경고를 보여 주는 간격 */
+  frequentMs: 60_000, heavyFrequentMs: 3_600_000,
 } as const;
 
-export const UI = { jobPollMs: 1000, schedulePollMs: 5000, minWidth: 900, minHeight: 600, width: 1280, height: 820, background: '#1b1c1e', trafficLights: { x: 16, y: 19 }, storageToken: 'photo-organizer-token' } as const;
+export const GATEWAY = {
+  host: '127.0.0.1', port: 47318, tokenBytes: 32, tokenParam: 'token', callPath: '/api/call', thumbnailPath: '/api/thumbnail/', previewPath: '/api/preview/',
+} as const;
 
-export const IPC = { call: 'photo:call', thumbnail: 'photo:thumbnail', bridge: 'photoOrganizer' } as const;
+export const UI = { jobPollMs: 1000, schedulePollMs: 5000, waitingMs: 60_000, minWidth: 900, minHeight: 600, width: 1280, height: 820, background: '#1b1c1e', trafficLights: { x: 16, y: 19 }, storageToken: 'photo-organizer-token', storageOpen: 'photo-organizer-open' } as const;
+
+export const IPC = { call: 'photo:call', thumbnail: 'photo:thumbnail', preview: 'photo:preview', bridge: 'photoOrganizer' } as const;
 
 export const DATE_CONFIDENCE = { agreed: 1, video: 0.9, libraryOnly: 0.7, conflict: 0.5, unknown: 0 } as const;

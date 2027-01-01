@@ -1,16 +1,16 @@
 import type { AnalysisPhoto, EventDraft, PhotoClassifier } from '@photo-organizer/api';
-import { ACTIVITY_LABELS, AIRPORT_PLACE, ANALYSIS as A, CATEGORIES, COMPANION_THEMES, EXHIBITION_PLACE, GROUND_HUB_PLACE, MOUNTAIN_PLACE, NOT_HUB_PLACE, THEME_RULES, type CategoryCode, type Theme } from '@photo-organizer/foundation';
+import { ACTIVITY_LABELS, AIRPORT_PLACE, ANALYSIS as A, CATEGORIES, COMPANION_THEMES, EXHIBITION_PLACE, GROUND_HUB_PLACE, MOUNTAIN_PLACE, NOT_HUB_PLACE, THEME_RULES, type CategoryCode, type Theme, c, placesMatching, msg, stored } from '@photo-organizer/foundation';
 
 type Where = 'located' | 'inferred' | 'ambiguous' | 'unlocated';
 type Point = { lat: number; lon: number };
-type P = AnalysisPhoto & { ms: number; day: number; at: (Point & { country: string | null }) | null; where: Where; suspect: boolean; /** 위치나 내용이 아니라 그날의 주된 활동을 따라 넣은 이유 */ joined?: string };
+type P = AnalysisPhoto & { ms: number; day: number; at: (Point & { country: string | null }) | null; where: Where; suspect: boolean; /** 위치를 따온 사진 */ source?: P; /** 위치나 내용이 아니라 그날의 주된 활동을 따라 넣은 이유 */ joined?: string };
 type Kind = 'HIKING' | 'EXHIBITION' | 'PERFORMANCE';
 type Segment = { day: number; photos: P[]; center: Point | null; country: string | null; zone: 'home' | 'away' | 'abroad' | 'none' };
 type Group = { kind: CategoryCode; photos: P[]; warnings: string[] };
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 const REASONS: Record<Where, string> = {
-  located: '촬영 위치와 시각이 맞음', inferred: '위치가 없어 앞뒤 사진의 위치를 따름', ambiguous: '앞뒤 사진의 장소가 달라 가까운 쪽을 따름', unlocated: '위치를 알 수 없음',
+  located: msg('촬영 위치와 시각이 맞음'), inferred: msg('위치가 없어 앞뒤 사진의 위치를 따름'), ambiguous: msg('앞뒤 사진의 장소가 달라 가까운 쪽을 따름'), unlocated: msg('위치를 알 수 없음'),
 };
 
 export function distanceKm(a: Point, b: Point): number {
@@ -28,7 +28,14 @@ function top(values: (string | null | undefined)[]): string | null {
   for (const v of values) if (v) n.set(v, (n.get(v) ?? 0) + 1);
   return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
-const abroad = (country: string | null) => country !== null && !(A.domestic as readonly string[]).includes(country);
+type Abroad = (country: string | null) => boolean;
+/** 한국 사진이 있으면 한국이, 없으면 가장 여러 날 사진을 찍은 나라가 국내다. */
+function abroadFrom(own: P[]): Abroad {
+  const days = new Map<string, Set<number>>();
+  for (const p of own) if (p.at?.country) days.set(p.at.country, (days.get(p.at.country) ?? new Set()).add(p.day));
+  const korea: readonly string[] = A.domestic, home = korea.some((k) => days.has(k)) ? korea : [...days].sort((a, b) => b[1].size - a[1].size).slice(0, 1).map(([k]) => k);
+  return (country) => country !== null && !home.includes(country);
+}
 const dateOf = (p: P) => p.local!.slice(0, 10);
 const dayName = (day: number) => new Date(day * DAY).toISOString().slice(0, 10);
 
@@ -36,8 +43,8 @@ export function themeOf(p: AnalysisPhoto): Theme {
   return THEME_RULES.find((r) => has(p, r.labels, r.min))?.theme ?? 'OTHER';
 }
 
-/** 전체 사진을 사건으로 나눈다. 모든 사진은 정확히 한 사건에 들어간다. */
-export function analyze(input: AnalysisPhoto[]): EventDraft[] {
+/** 찍은 것과 아닌 것을 가르고, 잘못된 GPS 를 버리고, 빈 위치를 앞뒤 사진으로 채운다. */
+function prepare(input: AnalysisPhoto[]): { captures: P[]; unknown: P[]; received: P[]; own: P[]; abroad: Abroad } {
   const captures: P[] = [], unknown: P[] = [], received: P[] = [], own: P[] = [];
   for (const photo of input) {
     const ms = photo.local ? Date.parse(photo.local + 'Z') : NaN;
@@ -51,9 +58,20 @@ export function analyze(input: AnalysisPhoto[]): EventDraft[] {
   own.sort((a, b) => a.ms - b.ms);
   dropImpossible(own);
   fillCountry(own);
-  infer(own);
+  const abroad = abroadFrom(own);
+  infer(own, abroad);
+  return { captures, unknown, received, own, abroad };
+}
+/** 직접 찍은 사진의 지역. 잘못된 GPS 는 쓰지 않고, 위치가 없으면 기본 규칙과 같은 사진을 따른다. */
+export function locate(input: AnalysisPhoto[]): Map<string, { province: string | null; country: string; abroad: boolean }> {
+  const { own, abroad } = prepare(input);
+  return new Map(own.flatMap((p) => p.at?.country ? [[p.id, { province: (p.source ?? p).province, country: p.at.country, abroad: abroad(p.at.country) }] as const] : []));
+}
 
-  const home = homes(own), segments = segment(own, home);
+/** 전체 사진을 사건으로 나눈다. 모든 사진은 정확히 한 사건에 들어간다. */
+export function analyze(input: AnalysisPhoto[]): EventDraft[] {
+  const { captures, unknown, received, own, abroad } = prepare(input);
+  const home = homes(own, abroad), segments = segment(own, home, abroad);
   const groups: Group[] = [], rest = new Map<Segment, P[]>();
   const hikes: Group[] = [];
   for (const s of segments) {
@@ -81,7 +99,7 @@ export function analyze(input: AnalysisPhoto[]): EventDraft[] {
       for (const p of photos) nearest(hikesHere, p).photos.push(p);
       continue;
     }
-    groups.push({ kind: 'TRAVEL_DOMESTIC', photos, warnings: days.size === 1 ? ['하루만 다녀온 곳이라 여행인지 확인이 필요합니다.'] : edgeWarnings(trip) });
+    groups.push({ kind: 'TRAVEL_DOMESTIC', photos, warnings: days.size === 1 ? [stored`하루만 다녀온 곳이라 여행인지 확인이 필요합니다.`] : edgeWarnings(trip) });
   }
   groups.push(...mergedHikes.map((h) => ({ ...h, photos: h.photos.sort((a, b) => a.ms - b.ms) })));
   const found = merge(groups.filter(indoor), A.placeKm, 0).concat(groups.filter((g) => !indoor(g)));
@@ -91,7 +109,7 @@ export function analyze(input: AnalysisPhoto[]): EventDraft[] {
   const mains = new Map([...new Set(received.map((p) => p.day))].map((d) => [d, mainOf(events, d)]));
   const loose = received.filter((p) => {
     const main = mains.get(p.day);
-    if (main && fromCompanion(p, main)) { p.joined = '같은 날 일행이 보낸 비슷한 사진'; main.group.photos.push(p); return false; }
+    if (main && fromCompanion(p, main)) { p.joined = stored`같은 날 일행이 보낸 비슷한 사진`; main.group.photos.push(p); return false; }
     if (!p.at) return true;
     const match = events.find((e) => e.photos.some((o) => o.where === 'located' && Math.abs(o.ms - p.ms) <= A.inferHours * HOUR && distanceKm(o.at!, p.at!) <= A.placeKm));
     match?.photos.push(p);
@@ -99,21 +117,20 @@ export function analyze(input: AnalysisPhoto[]): EventDraft[] {
   });
   return [
     ...events.map((e) => describe(e)),
-    ...monthly('DAILY', left), ...monthly('CAPTURE', captures, '화면 캡처'), ...monthly('RECEIVED', loose, '다른 사람이 보냈거나 앱에서 저장한 사진'),
-    ...(unknown.length ? [draft('UNKNOWN', '날짜를 알 수 없는 사진', unknown, 0, [], ['촬영 날짜를 확인할 수 없습니다.'], '촬영 날짜를 알 수 없음')] : []),
+    ...monthly('DAILY', left), ...monthly('CAPTURE', captures, stored`화면 캡처`), ...monthly('RECEIVED', loose, stored`다른 사람이 보냈거나 앱에서 저장한 사진`),
+    ...(unknown.length ? [draft('UNKNOWN', c`날짜를 알 수 없는 사진`, unknown, 0, [], [stored`촬영 날짜를 확인할 수 없습니다.`], stored`촬영 날짜를 알 수 없음`)] : []),
   ];
 }
 
 type Hub = (typeof A.hubs)[keyof typeof A.hubs];
-const HUB_REASON = '여행 전후의 공항·역·터미널 사진이라 그 여행에 넣음';
+const HUB_REASON = msg('여행 전후의 공항·역·터미널 사진이라 그 여행에 넣음');
 /**
  * 출발·도착 지점 예외: 공항·역·터미널은 생활권이거나 하루 전후라서 타지 일정에서 떨어져 나가므로, 가장 가까운 일정에 먼저 붙인다.
  * 여행이 없으면(마중 등) 그대로 둔다. 귀가한 뒤 집에서 찍은 사진은 일상으로 남는다.
  */
 function joinHubs(found: Group[], daily: P[]): [Group[], P[]] {
-  const named = (p: P, place: RegExp) => p.places.some((x) => place.test(x) && !NOT_HUB_PLACE.test(x));
-  const hubOf = (p: P) => has(p, ACTIVITY_LABELS.airport) || named(p, AIRPORT_PLACE) ? A.hubs.airport
-    : (has(p, ACTIVITY_LABELS.station) && !has(p, ACTIVITY_LABELS.subway)) || named(p, GROUND_HUB_PLACE) ? A.hubs.ground : undefined;
+  const hubOf = (p: P) => has(p, ACTIVITY_LABELS.airport) || placesMatching(p, AIRPORT_PLACE, NOT_HUB_PLACE).length ? A.hubs.airport
+    : (has(p, ACTIVITY_LABELS.station) && !has(p, ACTIVITY_LABELS.subway)) || placesMatching(p, GROUND_HUB_PLACE, NOT_HUB_PLACE).length ? A.hubs.ground : undefined;
   // 추정한 위치는 옆 사진의 좌표를 베낀 것이라 함께 찍었다는 근거가 되지 못한다.
   const together = (at: P, hub: Hub, p: P) => at.where === 'located' && p.where === 'located' && Math.abs(at.ms - p.ms) <= hub.stayHours * HOUR && distanceKm(at.at!, p.at!) <= hub.nearKm;
   // 공항이 생활권에서 멀면 그 사진만으로 국내여행처럼 묶여 있다. 다른 곳에서 찍은 사진이 있으면 진짜 여행이다.
@@ -165,7 +182,7 @@ function settle(found: Group[], daily: P[]): { events: Group[]; left: P[] } {
     if (g.kind !== 'TRAVEL_DOMESTIC' || g.photos[0]!.day !== g.photos.at(-1)!.day) return true;
     const [first, last] = [g.photos[0]!, g.photos.at(-1)!];
     const around = trips.find((t) => { const m = onDay(t, first.day).photos; return m.some((p) => p.ms < first.ms) && m.some((p) => p.ms > last.ms); });
-    if (around) { for (const p of g.photos) { p.joined = '해외여행 중간에 찍혀 그 여행을 따름'; around.photos.push(p); } return false; }
+    if (around) { for (const p of g.photos) { p.joined = stored`해외여행 중간에 찍혀 그 여행을 따름`; around.photos.push(p); } return false; }
     if (g.photos.length < A.dayTripMin) { left.push(...g.photos); return false; }
     return true;
   });
@@ -185,7 +202,7 @@ function settle(found: Group[], daily: P[]): { events: Group[]; left: P[] } {
     if (!main) {
       const art = rest.filter(ROLE.EXHIBITION!).length / rest.length, museum = rest.some(signal(rest, 'EXHIBITION'));
       if (rest.length >= A.day.minPhotos && art >= (museum ? A.day.weakShare : A.day.dominantShare))
-        events.push({ kind: 'EXHIBITION', photos: rest, warnings: museum ? [] : ['미술관 표시는 없지만 작품 사진이 많아 전시로 보았습니다.'] });
+        events.push({ kind: 'EXHIBITION', photos: rest, warnings: museum ? [] : [stored`미술관 표시는 없지만 작품 사진이 많아 전시로 보았습니다.`] });
       else out.push(...rest);
       continue;
     }
@@ -195,7 +212,7 @@ function settle(found: Group[], daily: P[]): { events: Group[]; left: P[] } {
       const near = mains.reduce((a, b) => (gapTo(b, p) < gapTo(a, p) ? b : a)), close = gapTo(near, p) <= A.day.joinHours * HOUR, to = close ? near : main;
       const trip = to.group.kind.startsWith('TRAVEL'), leaving = p.ms < to.photos[0]!.ms && to.group.photos.every((o) => o.joined || o.day >= day);
       const back = trip && !leaving && (isFar(to, p) || (!p.at && !close && to.group.photos.every((o) => o.ms < p.ms || o.joined)));
-      if (!back && (close || dominant)) { p.joined = '같은 날의 주된 활동을 따름'; to.group.photos.push(p); } else out.push(p);
+      if (!back && (close || dominant)) { p.joined = stored`같은 날의 주된 활동을 따름`; to.group.photos.push(p); } else out.push(p);
     }
   }
   return { events, left: out };
@@ -219,7 +236,7 @@ function fillCountry(own: P[]): void {
   const known = own.filter((p) => p.at?.country);
   for (const p of own) if (p.at && !p.at.country) p.at.country = known.find((k) => distanceKm(k.at!, p.at!) <= A.splitKm)?.at!.country ?? null;
 }
-function infer(own: P[]): void {
+function infer(own: P[], abroad: Abroad): void {
   let before: P | null = null;
   const prev = own.map((p) => { const b = before; if (p.where === 'located') before = p; return b; });
   let after: P | null = null;
@@ -232,13 +249,13 @@ function infer(own: P[]): void {
     const sameAbroad = b && after && abroad(b.at!.country) && b.at!.country === after.at!.country;
     if (gap > (sameAbroad ? A.inferAbroadHours : A.inferHours) * HOUR) continue;
     const other = near[1], rival = other && Math.abs(other.ms - p.ms) <= A.inferHours * HOUR;
-    p.at = { ...first!.at! };
+    p.at = { ...first!.at! }; p.source = first!;
     p.where = agree || sameAbroad || !rival ? 'inferred' : 'ambiguous';
   }
 }
 
 /** 해마다 가장 여러 날 사진을 찍은 구역을 생활권으로 본다. */
-function homes(own: P[]): (p: P) => Point | null {
+function homes(own: P[], abroad: Abroad): (p: P) => Point | null {
   const cells = new Map<string, { days: Set<number>; photos: P[] }>();
   const add = (key: string, p: P) => { const c = cells.get(key) ?? { days: new Set(), photos: [] }; c.days.add(p.day); c.photos.push(p); cells.set(key, c); };
   const years = new Set<string>();
@@ -253,7 +270,7 @@ function homes(own: P[]): (p: P) => Point | null {
 }
 
 /** 같은 날 사진을 시간순으로 보며 장소가 바뀌는 곳에서 나눈다. */
-function segment(own: P[], home: (p: P) => Point | null): Segment[] {
+function segment(own: P[], home: (p: P) => Point | null, abroad: Abroad): Segment[] {
   const out: Segment[] = [];
   let last: P | null = null;
   for (const p of own) {
@@ -290,7 +307,7 @@ function spans(photos: P[], kind: Kind): P[][] {
 }
 function signal(photos: P[], kind: Kind): (p: P) => boolean {
   if (kind === 'PERFORMANCE') return (p) => has(p, ACTIVITY_LABELS.performance);
-  if (kind === 'EXHIBITION') return (p) => has(p, ACTIVITY_LABELS.exhibition) || p.places.some((x) => EXHIBITION_PLACE.test(x));
+  if (kind === 'EXHIBITION') return (p) => has(p, ACTIVITY_LABELS.exhibition) || placesMatching(p, EXHIBITION_PLACE).length > 0;
   const alt = photos.flatMap((p) => p.altitude ?? []), low = Math.min(...alt), high = Math.max(...alt);
   const climbed = alt.length >= A.climbMinPhotos && (high - low >= A.climbRangeMeters || high >= A.climbTopMeters);
   // 정상석·꽃·사람처럼 산 라벨이 없는 사진도 높이 올라가 찍었으면 등산이다.
@@ -318,7 +335,7 @@ function trips(segments: Segment[]): Segment[][] {
 }
 function edgeWarnings(trip: Segment[]): string[] {
   const edge = [...trip[0]!.photos.slice(0, 1), ...trip.at(-1)!.photos.slice(-1)];
-  return edge.some((p) => p.where !== 'located') ? ['시작이나 끝 사진에 위치가 없어 여행 날짜가 정확하지 않을 수 있습니다.'] : [];
+  return edge.some((p) => p.where !== 'located') ? [stored`시작이나 끝 사진에 위치가 없어 여행 날짜가 정확하지 않을 수 있습니다.`] : [];
 }
 function merge(groups: Group[], km: number, gapDays: number): Group[] {
   const out: Group[] = [];
@@ -336,20 +353,25 @@ const nearest = (groups: Group[], p: P) => groups.reduce((best, g) => {
 
 const ROLE: Partial<Record<CategoryCode, (p: P) => boolean>> = {
   HIKING: (p) => has(p, ACTIVITY_LABELS.hikingScene) || (p.altitude ?? 0) >= A.climbTopMeters,
-  EXHIBITION: (p) => has(p, ACTIVITY_LABELS.exhibition) || p.places.some((x) => EXHIBITION_PLACE.test(x)) || themeOf(p) === 'ART',
+  EXHIBITION: (p) => has(p, ACTIVITY_LABELS.exhibition) || placesMatching(p, EXHIBITION_PLACE).length > 0 || themeOf(p) === 'ART',
   PERFORMANCE: (p) => has(p, ACTIVITY_LABELS.performance),
+};
+
+/** 사건 이름. {0} 은 장소다. */
+const TITLES: Partial<Record<CategoryCode, string>> = {
+  TRAVEL_ABROAD: msg('{0} 여행'), TRAVEL_DOMESTIC: msg('{0} 여행'), HIKING: msg('{0} 등산'), EXHIBITION: msg('{0} 전시'), PERFORMANCE: msg('{0} 공연'),
 };
 
 function describe({ kind, photos, warnings }: Group): EventDraft {
   photos.sort((a, b) => a.ms - b.ms);
   const days = [...new Set(photos.map((p) => p.day))].sort((a, b) => a - b), core = photos.filter((p) => !p.joined), located = core.filter((p) => p.where === 'located');
   const gaps = photos.slice(1).filter((p, i) => p.day === photos[i]!.day), steady = gaps.filter((p) => p.ms - photos[photos.indexOf(p) - 1]!.ms <= A.timeGapHours * HOUR);
-  const c = center(located), role = ROLE[kind], labelled = core.filter((p) => p.labels.length);
+  const mid = center(located), role = ROLE[kind], labelled = core.filter((p) => p.labels.length);
   const radius = kind === 'HIKING' ? A.hikeLinkKm : kind === 'TRAVEL_DOMESTIC' ? A.tripLinkKm : A.splitKm;
   const share = (n: number, of: number) => (of ? n / of : null);
   const scores: Record<keyof typeof A.weights, number | null> = {
     time: share(steady.length, gaps.length),
-    gps: kind === 'TRAVEL_ABROAD' ? share(located.length, located.length) : c && share(located.filter((p) => distanceKm(p.at!, c) <= radius).length, located.length),
+    gps: kind === 'TRAVEL_ABROAD' ? share(located.length, located.length) : mid && share(located.filter((p) => distanceKm(p.at!, mid) <= radius).length, located.length),
     day: 1 - photos.filter((p) => p.where === 'ambiguous' || p.suspect).length / photos.length,
     image: role ? share(labelled.filter(role).length, labelled.length) : null,
     link: days.length > 1 ? days.length / (days.at(-1)! - days[0]! + 1) : null,
@@ -357,38 +379,37 @@ function describe({ kind, photos, warnings }: Group): EventDraft {
   const used = (Object.keys(A.weights) as (keyof typeof A.weights)[]).filter((k) => scores[k] !== null);
   let confidence = used.reduce((s, k) => s + scores[k]! * A.weights[k], 0) / used.reduce((s, k) => s + A.weights[k], 0);
   const notes = [...warnings], missing = core.length - located.length, hub = photos.filter((p) => p.joined === HUB_REASON).length, joined = photos.length - core.length - hub, suspect = photos.filter((p) => p.suspect).length;
-  if (suspect) notes.push(`GPS 가 잘못된 것으로 보이는 사진이 ${suspect}장 있습니다.`);
-  if (!located.length) notes.push('위치가 있는 사진이 없습니다.');
+  if (suspect) notes.push(stored`GPS 가 잘못된 것으로 보이는 사진이 ${suspect}장 있습니다.`);
+  if (!located.length) notes.push(stored`위치가 있는 사진이 없습니다.`);
   if (notes.length) confidence = Math.min(confidence, A.uncertainCap);
 
   const country = top(located.map((p) => p.at!.country)), province = top(located.map((p) => p.province));
-  const named = (ok: (x: string) => boolean) => top(core.flatMap((p) => p.places.filter(ok)));
+  const named = (rule: typeof MOUNTAIN_PLACE) => top(core.flatMap((p) => placesMatching(p, rule)));
   const area = province ?? country;
-  const place = kind === 'HIKING' ? named((x) => MOUNTAIN_PLACE.test(x)) ?? area : kind === 'EXHIBITION' ? named((x) => EXHIBITION_PLACE.test(x)) ?? area
+  const place = kind === 'HIKING' ? named(MOUNTAIN_PLACE) ?? area : kind === 'EXHIBITION' ? named(EXHIBITION_PLACE) ?? area
     : kind === 'TRAVEL_ABROAD' ? country : area;
-  const word = kind === 'TRAVEL_ABROAD' || kind === 'TRAVEL_DOMESTIC' ? '여행' : CATEGORIES[kind];
   const evidence = [
-    `${days.length}일 동안 ${photos.length}장`,
-    ...(located.length ? [`위치가 있는 사진 ${located.length}장${country ? ` (${[country, province].filter(Boolean).join(' ')})` : ''}`] : []),
-    ...(missing ? [`위치가 없어 앞뒤 사진으로 판단한 사진 ${missing}장`] : []),
-    ...(hub ? [`여행 전후 공항·역·터미널에서 찍은 사진 ${hub}장`] : []),
-    ...(joined ? [`같은 날의 활동이라 함께 넣은 사진 ${joined}장`] : []),
-    ...(role && scores.image !== null ? [`${CATEGORIES[kind]} 장면으로 인식된 사진 ${Math.round(scores.image * 100)}%`] : []),
+    stored`${days.length}일 동안 ${photos.length}장`,
+    ...(located.length ? [stored`위치가 있는 사진 ${located.length}장${country ? ` (${[country, province].filter(Boolean).join(' ')})` : ''}`] : []),
+    ...(missing ? [stored`위치가 없어 앞뒤 사진으로 판단한 사진 ${missing}장`] : []),
+    ...(hub ? [stored`여행 전후 공항·역·터미널에서 찍은 사진 ${hub}장`] : []),
+    ...(joined ? [stored`같은 날의 활동이라 함께 넣은 사진 ${joined}장`] : []),
+    ...(role && scores.image !== null ? [stored`${CATEGORIES[kind]} 장면으로 인식된 사진 ${Math.round(scores.image * 100)}%`] : []),
   ];
-  return draft(kind, [place, word].filter(Boolean).join(' '), photos, confidence, evidence, notes, null, place);
+  return draft(kind, place ? c(TITLES[kind] ?? '{0}', place) : c(kind.startsWith('TRAVEL') ? msg('여행') : CATEGORIES[kind]), photos, confidence, evidence, notes, null, place);
 }
 
 function monthly(category: CategoryCode, photos: P[], reason: string | null = null): EventDraft[] {
   return Object.entries(Object.groupBy(photos, (p) => dateOf(p).slice(0, 7))).map(([month, ps]) => {
     const list = ps!.sort((a, b) => a.ms - b.ms), scores = list.map((p) => (reason ? A.assign.located : A.assign[p.where]));
-    return draft(category, `${Number(month.slice(0, 4))}년 ${Number(month.slice(5))}월 ${CATEGORIES[category]}`, list, scores.reduce((a, b) => a + b, 0) / list.length,
-      [`${new Set(list.map((p) => p.day)).size}일 동안 ${list.length}장`], [], reason);
+    return draft(category, c`${Number(month.slice(0, 4))}년 ${Number(month.slice(5))}월 ${c(CATEGORIES[category])}`, list, scores.reduce((a, b) => a + b, 0) / list.length,
+      [stored`${new Set(list.map((p) => p.day)).size}일 동안 ${list.length}장`], [], reason);
   });
 }
 function draft(category: CategoryCode, title: string, photos: P[], confidence: number, evidence: string[], warnings: string[], reason: string | null, place: string | null = null): EventDraft {
   const dates = photos.filter((p) => p.local).map((p) => dayName(p.day)).sort();
   return { category, title, place, startDate: dates[0] ?? null, endDate: dates.at(-1) ?? null, confidence: Math.round(confidence * 100) / 100, evidence, warnings,
-    photos: photos.map((p) => ({ photoId: p.id, confidence: !p.local ? 0 : p.joined ? A.assign.inferred : A.assign[p.where], reason: p.suspect ? 'GPS 가 잘못된 것으로 보여 앞뒤 사진을 따름' : p.joined ?? reason ?? REASONS[p.where] })) };
+    photos: photos.map((p) => ({ photoId: p.id, confidence: !p.local ? 0 : p.joined ? A.assign.inferred : A.assign[p.where], reason: p.suspect ? stored`GPS 가 잘못된 것으로 보여 앞뒤 사진을 따름` : p.joined ?? reason ?? REASONS[p.where] })) };
 }
 
 /** 기본 분류 전략(결정 0004): 사진 앱의 위치와 라벨을 규칙으로 판단한다. */

@@ -2,7 +2,7 @@ import { constants } from 'node:fs';
 import { access, copyFile, mkdtemp, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { LABEL_CATEGORIES, LIBRARY } from '@photo-organizer/foundation';
+import { LABEL_CATEGORIES, LIBRARY, c, t } from '@photo-organizer/foundation';
 import { snapshotPrefix } from './snapshots.ts';
 import type { AlbumEntry, Label, LabelKind, PhotoSource, SourceAsset, SourceLibrary } from './types.ts';
 import { albumItemKey } from './types.ts';
@@ -49,16 +49,16 @@ export class PhotosLibrarySource implements PhotoSource {
     const dir = await mkdtemp(snapshotPrefix());
     try {
       const main = await this.#snapshot(LIBRARY.mainDb, dir, 'main.sqlite');
-      if (!main) throw new Error(`사진 보관함 DB 를 읽을 수 없습니다: ${this.library}`);
+      if (!main) throw new Error(t`사진 보관함 DB 를 읽을 수 없습니다: ${this.library}`);
       const search = await this.#snapshot(LIBRARY.searchDb, dir, 'search.sqlite');
       const labels = search ? readLabels(search) : new Map<string, Label[]>();
       const db = new DatabaseSync(main);
       try {
         const check = db.prepare('PRAGMA quick_check').get() as Row;
-        if (Object.values(check)[0] !== 'ok') throw new Error('보관함 DB 복사본이 온전하지 않습니다. 다시 실행하세요.');
+        if (Object.values(check)[0] !== 'ok') throw new Error(t`보관함 DB 복사본이 온전하지 않습니다. 다시 실행하세요.`);
         const out: SourceAsset[] = [];
         for (const row of db.prepare(ASSET_SQL).all() as Row[]) out.push(await this.#toAsset(row, labels));
-        return { assets: out, albums: readAlbums(db), albumIds: readAlbumIds(db), albumItems: readAlbumItems(db) };
+        return { assets: out, ...readAlbums(db), albumIds: readAlbumIds(db), albumItems: readAlbumItems(db) };
       } finally { db.close(); }
     } finally { await rm(dir, { recursive: true, force: true }); }
   }
@@ -104,7 +104,7 @@ export class PhotosLibrarySource implements PhotoSource {
 /** Finder 는 파일 이름의 ':' 을 '/' 로 보여 준다. 그래서 화면에서는 앨범 이름과 똑같이 보인다. */
 export function folderName(title: string | null): string {
   const name = (title ?? '').normalize('NFC').replaceAll('/', ':').trim();
-  return name === '' ? '이름 없음' : name.replace(/^\.+/, (dots) => '_'.repeat(dots.length));
+  return name === '' ? c`이름 없음` : name.replace(/^\.+/, (dots) => '_'.repeat(dots.length));
 }
 
 /** Mac 의 기본 디스크에서 같은 폴더가 되는 이름은 같은 값이 된다. */
@@ -127,28 +127,37 @@ function readAlbumItems(db: DatabaseSync): Set<string> {
     WHERE g.ZKIND=? AND g.ZTRASHEDSTATE=0 AND g.ZUUID IS NOT NULL`).all(LIBRARY.albumKind) as Row[]).map((r) => albumItemKey(String(r.album), String(r.photo))));
 }
 
-function readAlbums(db: DatabaseSync): AlbumEntry[] | null {
-  const roots = (db.prepare(`SELECT g.Z_PK id, g.ZTITLE title FROM ZGENERICALBUM g LEFT JOIN ZGENERICALBUM up ON up.Z_PK=g.ZPARENTFOLDER
-    WHERE g.ZKIND=? AND g.ZTRASHEDSTATE=0 AND (up.Z_PK IS NULL OR up.ZKIND=?) ORDER BY g.Z_PK`).all(LIBRARY.folderKind, LIBRARY.rootFolderKind) as Row[])
-    .filter((r) => LIBRARY.yearFolder.test(text(r.title) ?? ''));
-  if (roots.length === 0) return null;
+function readAlbums(db: DatabaseSync): Pick<SourceLibrary, 'albums' | 'otherAlbums' | 'albumPaths'> {
   const j = albumJoin(db);
   const members = db.prepare(`SELECT a.ZUUID id FROM ${j.table} j JOIN ZASSET a ON a.Z_PK=j.${j.asset}
     WHERE j.${j.album}=? AND a.ZTRASHEDSTATE=0 AND a.ZHIDDEN=0`);
-  const children = db.prepare('SELECT Z_PK id, ZKIND kind, ZTITLE title FROM ZGENERICALBUM WHERE ZPARENTFOLDER=? AND ZTRASHEDSTATE=0 AND ZKIND IN (?,?) ORDER BY Z_PK');
-  // Mac 의 기본 디스크는 대소문자를 구분하지 않는다. 철자만 다른 앨범은 먼저 나온 이름의 폴더 하나로 합친다.
+  const node = `g.Z_PK id, g.ZKIND kind, g.ZTITLE title, CASE WHEN up.ZCUSTOMSORTKEY=${LIBRARY.sortByCreated} THEN g.ZCREATIONDATE*IIF(up.ZCUSTOMSORTASCENDING=0,-1,1) ELSE g.Z_FOK_PARENTFOLDER END place
+    FROM ZGENERICALBUM g LEFT JOIN ZGENERICALBUM up ON up.Z_PK=g.ZPARENTFOLDER`, kinds = [LIBRARY.folderKind, LIBRARY.albumKind];
+  const tops = db.prepare(`SELECT ${node}
+    WHERE g.ZKIND IN (?,?) AND g.ZTRASHEDSTATE=0 AND (up.Z_PK IS NULL OR up.ZKIND=?) ORDER BY g.Z_PK`).all(...kinds, LIBRARY.rootFolderKind) as Row[];
+  const children = db.prepare(`SELECT ${node} WHERE g.ZPARENTFOLDER=? AND g.ZTRASHEDSTATE=0 AND g.ZKIND IN (?,?) ORDER BY g.Z_PK`);
+  // Mac 의 기본 디스크는 대소문자를 구분하지 않는다. 철자만 다른 앨범은 먼저 만든 이름의 폴더 하나로 합친다.
   const spelling = new Map<string, string>();
-  const out = new Map<string, AlbumEntry>();
-  const walk = (folder: number, path: string) => {
-    for (const c of children.all(folder, LIBRARY.folderKind, LIBRARY.albumKind) as Row[]) {
-      const wanted = `${path}/${folderName(text(c.title))}`, key = folderKey(wanted), albumPath = spelling.get(key) ?? wanted;
+  /** 앨범마다 맨 위부터의 자리. 사진 앱은 폴더와 앨범을 한 순서로 섞어 놓는다. */
+  const places = new Map<string, number[]>();
+  const walk = (nodes: Row[], parent: string, above: number[], out: Map<string, AlbumEntry>) => {
+    for (const n of nodes) {
+      const wanted = parent + folderName(text(n.title)), key = folderKey(wanted), albumPath = spelling.get(key) ?? wanted, place = [...above, Number(n.place), Number(n.id)];
       spelling.set(key, albumPath);
-      if (c.kind === LIBRARY.folderKind) walk(Number(c.id), albumPath);
-      else for (const m of members.all(Number(c.id)) as Row[]) out.set(`${m.id} ${albumPath}`, { photoId: String(m.id), albumPath });
+      if (n.kind === LIBRARY.folderKind) { walk(children.all(Number(n.id), ...kinds) as Row[], `${albumPath}/`, place, out); continue; }
+      if (!places.has(albumPath)) places.set(albumPath, place);
+      for (const m of members.all(Number(n.id)) as Row[]) out.set(`${m.id} ${albumPath}`, { photoId: String(m.id), albumPath });
     }
   };
-  for (const r of roots) walk(Number(r.id), folderName(text(r.title)));
-  return [...out.values()];
+  const isYear = (r: Row) => r.kind === LIBRARY.folderKind && LIBRARY.yearFolder.test(text(r.title) ?? '');
+  const years = tops.filter(isYear), inYears = new Map<string, AlbumEntry>(), others = new Map<string, AlbumEntry>();
+  walk(years, '', [], inYears);
+  walk(tops.filter((r) => !isYear(r)), '', [], others);
+  const byPlace = (a: number[], b: number[]) => { const i = a.findIndex((x, at) => x !== b[at]); return i < 0 ? 0 : a[i]! - (b[i] ?? 0); };
+  return {
+    albums: years.length ? [...inYears.values()] : null, otherAlbums: [...others.values()],
+    albumPaths: [...places].sort(([, a], [, b]) => byPlace(a, b)).map(([path]) => path),
+  };
 }
 
 /** 인물 이름과 사진 속 글자(OCR)는 읽지 않는다. 허용한 종류만 가져온다. */

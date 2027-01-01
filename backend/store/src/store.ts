@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { LIMITS } from '@photo-organizer/foundation';
+import { LIMITS, t } from '@photo-organizer/foundation';
 import type { CaptureDate } from '@photo-organizer/library';
 import type { SourceAsset, SourceLibrary } from '@photo-organizer/library';
 
@@ -106,6 +106,39 @@ const MIGRATIONS = [`
   ALTER TABLE events DROP COLUMN album_name;
 `, `
   CREATE TABLE schedules (schedule_id INTEGER PRIMARY KEY, rule TEXT NOT NULL, next_at TEXT, last_at TEXT, last_ok INTEGER, last_message TEXT);
+`, `
+  -- 반복을 Cron 식으로 바꾸고 실행 이력을 따로 남긴다. timezone 의 system 은 이 Mac 의 시간대다.
+  CREATE TABLE scheduled_jobs (
+    schedule_id INTEGER PRIMARY KEY AUTOINCREMENT, job TEXT NOT NULL, cron TEXT NOT NULL, timezone TEXT NOT NULL, enabled INTEGER NOT NULL,
+    overlap TEXT NOT NULL CHECK (overlap IN ('skip','queue')), misfire TEXT NOT NULL CHECK (misfire IN ('once','skip')),
+    asks INTEGER NOT NULL, next_at TEXT, retries INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+  CREATE TABLE job_runs (
+    run_id INTEGER PRIMARY KEY, schedule_id INTEGER NOT NULL, job TEXT NOT NULL, scheduled_at TEXT, started_at TEXT NOT NULL, finished_at TEXT,
+    status TEXT NOT NULL CHECK (status IN ('running','success','failed','timeout','skipped','missed','stopped')),
+    processed INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0, message TEXT);
+  CREATE INDEX runs_by_schedule ON job_runs (schedule_id, run_id);
+  CREATE INDEX runs_by_time ON job_runs (started_at);
+  INSERT INTO scheduled_jobs (schedule_id, job, cron, timezone, enabled, overlap, misfire, asks, next_at, created_at, updated_at)
+    SELECT schedule_id, json_extract(rule,'$.action'),
+      CASE WHEN json_extract(rule,'$.every')='week'
+        THEN '0 ' || CAST(substr(json_extract(rule,'$.time'),4,2) AS INTEGER) || ' ' || CAST(substr(json_extract(rule,'$.time'),1,2) AS INTEGER) || ' * * ' || trim(json_extract(rule,'$.days'),'[]')
+        WHEN json_extract(rule,'$.hours')=1 THEN '0 0 * * * *' ELSE '0 0 */' || json_extract(rule,'$.hours') || ' * * *' END,
+      'system', json_extract(rule,'$.on'), 'skip', 'once', COALESCE(json_extract(rule,'$.asks'),1), next_at,
+      strftime('%Y-%m-%dT%H:%M:%fZ','now'), strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM schedules;
+  INSERT INTO job_runs (schedule_id, job, started_at, finished_at, status, message)
+    SELECT schedule_id, json_extract(rule,'$.action'), last_at, last_at, CASE last_ok WHEN 1 THEN 'success' ELSE 'failed' END, last_message FROM schedules WHERE last_at IS NOT NULL;
+  DROP TABLE schedules;
+`, `
+  CREATE TABLE library_albums (album_path TEXT PRIMARY KEY, position INTEGER NOT NULL) WITHOUT ROWID;
+  INSERT INTO library_albums SELECT album_path, ROW_NUMBER() OVER (ORDER BY album_path) FROM (SELECT DISTINCT album_path FROM album_entries);
+  -- 연도 폴더 밖의 앨범. 동기화는 album_entries 만 본다.
+  CREATE TABLE other_album_entries (
+    photo_id TEXT NOT NULL REFERENCES photos, album_path TEXT NOT NULL, PRIMARY KEY (photo_id, album_path)) WITHOUT ROWID;
+  CREATE VIEW library_entries AS SELECT photo_id, album_path FROM album_entries UNION ALL SELECT photo_id, album_path FROM other_album_entries;
+`, `
+  -- 사용자가 만든 정리 방식. 고치지 않고 새로 만들거나 지우기만 해서, 같은 id 는 언제나 같은 결과를 낸다.
+  CREATE TABLE custom_strategies (
+    strategy_id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('classifier','layout')), name TEXT NOT NULL, rule TEXT NOT NULL, created_at TEXT NOT NULL);
 `];
 
 /** 복사 검증을 할 수 있어 계획에 넣을 수 있는 사진. 계획과 현황이 같은 기준을 쓴다. */
@@ -115,7 +148,10 @@ const PENDING = "metadata_status='pending' AND missing_since IS NULL";
 export type PendingPhoto = { id: string; path: string; libraryMs: number | null; tzSeconds: number | null };
 export type ScanResult = { seen: number; added: number; changed: number; missing: number };
 
-export type SettingName = 'quickSync';
+/** schedulesPaused: 예약 전체를 멈춤. heavyOnBattery: 배터리로 쓰는 동안에도 오래 걸리는 예약을 돌림 */
+export type SettingName = 'quickSync' | 'schedulesPaused' | 'heavyOnBattery';
+/** language: 화면 언어(없으면 Mac 을 따름). contentLanguage: 앨범과 사건 이름의 언어 */
+export type TextSettingName = 'language' | 'contentLanguage' | 'classifier' | 'layout';
 export class Store {
   readonly db: DatabaseSync;
   constructor(file: string) {
@@ -125,7 +161,7 @@ export class Store {
     // 두 프로그램이 동시에 처음 열 수 있으므로 버전 확인도 잠금 안에서 한다.
     this.transaction(() => {
       const version = Number((this.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
-      if (version > MIGRATIONS.length) throw new Error('더 새 버전의 프로그램이 만든 DB 입니다.');
+      if (version > MIGRATIONS.length) throw new Error(t`더 새 버전의 프로그램이 만든 DB 입니다.`);
       for (const sql of MIGRATIONS.slice(version)) this.db.exec(sql);
       this.db.exec(`PRAGMA user_version = ${MIGRATIONS.length}`);
     });
@@ -135,6 +171,8 @@ export class Store {
   /** 켜고 끄는 설정. 정하지 않은 것은 꺼짐이다. */
   setting(name: SettingName): boolean { return (this.db.prepare('SELECT value FROM settings WHERE name=?').get(name) as { value: string } | undefined)?.value === 'on'; }
   setSetting(name: SettingName, on: boolean): void { this.db.prepare('INSERT OR REPLACE INTO settings (name, value) VALUES (?,?)').run(name, on ? 'on' : 'off'); }
+  text(name: TextSettingName): string | null { return (this.db.prepare('SELECT value FROM settings WHERE name=?').get(name) as { value: string } | undefined)?.value ?? null; }
+  setText(name: TextSettingName, value: string): void { this.db.prepare('INSERT OR REPLACE INTO settings (name, value) VALUES (?,?)').run(name, value); }
   transaction<T>(work: () => T): T {
     this.db.exec('BEGIN IMMEDIATE');
     try { const r = work(); this.db.exec('COMMIT'); return r; }
@@ -142,7 +180,7 @@ export class Store {
   }
 
   /** 스캔 한 번을 통째로 반영한다. 보관함에서 사라진 사진도 행은 지우지 않고 표시만 한다. */
-  applyScan({ assets, albums, albumIds }: SourceLibrary, dateOf: (a: SourceAsset) => CaptureDate, now = new Date()): ScanResult {
+  applyScan({ assets, albums, otherAlbums, albumPaths, albumIds }: SourceLibrary, dateOf: (a: SourceAsset) => CaptureDate, now = new Date()): ScanResult {
     return this.transaction(() => {
       const at = now.toISOString();
       const scan = Number(this.db.prepare('INSERT INTO scans (started_at) VALUES (?)').run(at).lastInsertRowid);
@@ -183,6 +221,10 @@ export class Store {
         const addEntry = this.db.prepare('INSERT INTO album_entries VALUES (?,?)');
         for (const e of albums) addEntry.run(e.photoId, e.albumPath);
       }
+      this.db.exec('DELETE FROM other_album_entries; DELETE FROM library_albums');
+      const addOther = this.db.prepare('INSERT INTO other_album_entries VALUES (?,?)'), addPath = this.db.prepare('INSERT INTO library_albums VALUES (?,?)');
+      for (const e of otherAlbums) addOther.run(e.photoId, e.albumPath);
+      for (const [position, path] of albumPaths.entries()) addPath.run(path, position);
       // 사용자가 지운 앨범은 만든 기록도 지운다. 그래야 다음 승인 때 지금 분류로 새로 만들 수 있다.
       const alive = new Set(albumIds);
       for (const a of this.db.prepare('SELECT album_path path, album_id id, seen FROM app_albums').all() as { path: string; id: string; seen: number }[]) {

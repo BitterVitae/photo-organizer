@@ -1,7 +1,7 @@
 import { extname, join } from 'node:path';
-import { LIMITS, PATHS, SYNC } from '@photo-organizer/foundation';
+import { LIMITS, PATHS, SYNC, t } from '@photo-organizer/foundation';
 import { folderKey } from '@photo-organizer/library';
-import { OPEN_PLAN_STATUSES, PLAN_STATUS_LABELS, type FailureReason, type PlanStatus, type PlanSummary } from '@photo-organizer/api';
+import { OPEN_PLAN_STATUSES, PLAN_STATUS_LABELS, type FailureReason, type PlanStatus, type PlanSummary, StopError } from '@photo-organizer/api';
 import { PLANNABLE, type Store } from './store.ts';
 
 /** 원본이 내려갔거나 라이브 포토의 동영상이 없으면 복사로는 온전히 저장할 수 없어 사진 앱에서 받는다. */
@@ -27,7 +27,7 @@ export function targetFor(originalsDir: string, p: { id: string; path: string; l
 
 /** 사람이 확인 창이나 터미널에서 승인했는지 본다. */
 export function requireApproval(typed: string): void {
-  if (typed.trim() !== SYNC.approvalWord) throw new Error('승인하지 않았습니다.');
+  if (typed.trim() !== SYNC.approvalWord) throw new StopError(t`승인하지 않았습니다.`);
 }
 
 export class SyncPlans {
@@ -88,7 +88,7 @@ export class SyncPlans {
   }
   get(id: number): PlanSummary {
     const plan = this.list().find((p) => p.planId === id);
-    if (!plan) throw new Error(`계획 ${id} 이(가) 없습니다.`);
+    if (!plan) throw new Error(t`계획 ${id} 이(가) 없습니다.`);
     return plan;
   }
 
@@ -99,7 +99,7 @@ export class SyncPlans {
   }
   /** 확인 창 생략으로 승인한다. 더하기만 하는 계획만 된다. */
   approveUnseen(id: number): void {
-    if (this.get(id).removeCount > 0) throw new Error('폴더에서 빼는 계획은 확인 없이 승인할 수 없습니다.');
+    if (this.get(id).removeCount > 0) throw new Error(t`폴더에서 빼는 계획은 확인 없이 승인할 수 없습니다.`);
     this.store.transaction(() => { this.#move(id, ['proposed'], 'approved', 'approved_at'); this.store.db.prepare('UPDATE sync_plans SET unseen=1 WHERE plan_id=?').run(id); });
   }
   isUnseen(id: number): boolean { return (this.store.db.prepare('SELECT unseen FROM sync_plans WHERE plan_id=?').get(id) as { unseen: number } | undefined)?.unseen === 1; }
@@ -110,7 +110,7 @@ export class SyncPlans {
 
   #move(id: number, from: readonly PlanStatus[], to: PlanStatus, stamp: 'approved_at' | 'finished_at'): void {
     const { status } = this.get(id);
-    if (!from.includes(status)) throw new Error(`계획 ${id} 은(는) 지금 '${PLAN_STATUS_LABELS[status]}' 상태라 바꿀 수 없습니다.`);
+    if (!from.includes(status)) throw new Error(t`계획 ${id} 은(는) 지금 '${t(PLAN_STATUS_LABELS[status])}' 상태라 바꿀 수 없습니다.`);
     this.store.db.prepare(`UPDATE sync_plans SET status=?, ${stamp}=? WHERE plan_id=?`).run(to, new Date().toISOString(), id);
   }
 

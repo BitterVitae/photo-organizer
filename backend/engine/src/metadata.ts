@@ -1,4 +1,4 @@
-import { LIMITS } from '@photo-organizer/foundation';
+import { LIMITS, t } from '@photo-organizer/foundation';
 import type { Store } from '@photo-organizer/store';
 import { resolveCaptureDate } from '@photo-organizer/library';
 import { readExif } from '@photo-organizer/library';
@@ -21,8 +21,8 @@ export async function extractMetadata(store: Store, onProgress?: (r: MetadataRes
     store.transaction(() => {
       for (const p of batch) {
         const hash = hashes.get(p.id), tags = exif.get(p.path);
-        if (typeof hash !== 'string') { store.saveError(p.id, hash?.message ?? '해시 계산 실패', null); result.failed++; }
-        else if (!tags) { store.saveError(p.id, 'EXIF 를 읽을 수 없음', hash); result.failed++; }
+        if (typeof hash !== 'string') { store.saveError(p.id, hash?.message ?? t`해시 계산 실패`, null); result.failed++; }
+        else if (!tags) { store.saveError(p.id, t`EXIF 를 읽을 수 없음`, hash); result.failed++; }
         else { store.saveMetadata(p.id, hash, tags.altitude, resolveCaptureDate(p.libraryMs, p.tzSeconds, tags)); result.done++; }
       }
     });
