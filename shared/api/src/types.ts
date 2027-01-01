@@ -13,7 +13,7 @@ export type StatusGroup = { name: string; rows: { label: string; count: number }
 export type Overview = { total: number; saved: number; cloudOnly: number; /** Mac 에 있는데 내용을 확인하지 못해 계획에서 빠지는 사진 */ unverified: number; lastCollectedAt: string | null; groups: StatusGroup[] };
 export type AlbumInfo = { path: string; count: number; /** 든 사진이 달라지면 바뀌는 값 */ mark: number };
 export type PhotoItem = {
-  id: string; /** 사건 배정 이유. 배정 전이면 null */ reason: string | null; theme: Theme | null; capturedLocal: string | null; place: string | null;
+  id: string; /** 사건 배정 이유. 배정 전이면 null */ reason: string | null; /** 담긴 내용 전부 */ themes: Theme[]; capturedLocal: string | null; place: string | null;
   isVideo: boolean; isScreenshot: boolean; cloudOnly: boolean; saved: boolean;
 };
 export type PhotoPage = { total: number; items: PhotoItem[] };
@@ -41,3 +41,6 @@ export type ThemeInfo = { theme: Theme; photos: number };
 export type AlbumCount = { albums: number; photos: number };
 export type Classification = { categories: CategoryInfo[]; themes: ThemeInfo[]; unassigned: number; /** 확정했지만 사진 앱에 아직 없는 앨범 */ newAlbums: AlbumCount; analyzedAt: string | null };
 export type Reply<T> = { ok: true; value: T } | { ok: false; message: string };
+/** 이름을 정할 수 있는 항목. base 는 기본 이름, name 은 정하지 않았으면 null */
+export type NameItem = { key: string; theme: boolean; base: string; name: string | null; emoji: string | null };
+export type NameOptions = { /** 저장된 이름을 읽을 수 없어 다시 저장해야 한다 */ lost: boolean; items: NameItem[]; /** 사진 앱 앨범과 폴더에도 쓴다 */ inAlbums: boolean };

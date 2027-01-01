@@ -3,7 +3,7 @@
   import type { CommandName, Commands, PhotoClient, PhotoFilter } from '@photo-organizer/api/commands';
   import { albumTree, type AlbumFolder } from '@photo-organizer/api/album';
   import { SYNC_NEW_LABEL } from '@photo-organizer/api/plan';
-  import { APP_NAME, THEMES, UI, t, locale } from '@photo-organizer/foundation';
+  import { APP_NAME, type Naming, setNames, shareNames, themeName, UI, t, locale } from '@photo-organizer/foundation';
   import { onMount, type Snippet } from 'svelte';
   import BrandMark from './BrandMark.svelte';
   import Dashboard from './Dashboard.svelte';
@@ -41,7 +41,21 @@
     if (!reply.ok) error = reply.message;
     return reply.ok ? reply.value : undefined;
   }
+  /** 사용자가 정한 이름. 바뀌면 이름을 보여 주는 곳만 다시 그려진다. */
+  const naming = $state<Naming>({ names: {}, inAlbums: false });
+  shareNames(naming);
+  async function readNames() {
+    const o = await call('getNames', {});
+    if (!o) return false;
+    const names = Object.fromEntries(o.items.flatMap((x) => x.name === null ? [] : [[x.key, x.name]]));
+    const changed = JSON.stringify([names, o.inAlbums]) !== JSON.stringify([naming.names, naming.inAlbums]);
+    setNames({ names, inAlbums: o.inAlbums });
+    return changed;
+  }
+  /** 다른 창에서 이름을 바꾸고 돌아왔을 수 있다. */
+  async function returned() { if (!offline && await readNames()) await refresh(); }
   async function refresh() {
+    await readNames();
     overview = (await call('getOverview', {})) ?? overview;
     classes = (await call('getClassification', {})) ?? classes;
     albums = (await call('listAlbums', {})) ?? albums;
@@ -89,7 +103,7 @@
   const albumMark = $derived.by(() => { const path = view.page === 'photos' ? view.filter.album : undefined, a = path === undefined ? undefined : albums.find((x) => x.path === path); return a ? `${a.count}/${a.mark}` : ''; });
   const category = $derived(view.page === 'events' || view.page === 'event' ? view.category : undefined);
   const title = $derived(view.page === 'dashboard' ? t`현황` : view.page === 'sync' ? t`동기화` : view.page === 'schedules' ? t`예약` : view.page === 'settings' ? t`환경설정` : view.page === 'photos' ? view.title : classes?.categories.find((c) => c.code === category)?.name ?? t`모든 사건`);
-  const nav = 'relative flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-md px-3 text-left transition-colors';
+  const nav = 'relative flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-md px-[var(--row,0.75rem)] text-left transition-colors';
   const tone = (selected: boolean) => selected ? 'bg-selected font-semibold text-ink' : 'text-muted hover:bg-hover hover:text-ink';
 </script>
 
@@ -101,37 +115,40 @@
     {#if count !== undefined}<span class="shrink-0 text-caption font-medium text-faint tabular-nums">{count.toLocaleString(locale())}</span>{/if}
   </button>
 {/snippet}
-{#snippet link(text: string, filter: PhotoFilter, count: number, icon?: IconName)}
-  {@render item(text, photosKey === JSON.stringify(filter), () => (view = { page: 'photos', title: text, filter }), count, icon)}
+{#snippet link(text: string, filter: PhotoFilter, count: number, icon?: IconName, title = text)}
+  {@render item(text, photosKey === JSON.stringify(filter), () => (view = { page: 'photos', title, filter }), count, icon)}
 {/snippet}
 {#snippet section(key: string, text: string, body: Snippet)}
   <details class="group/section" open={opened.includes(key)} ontoggle={(e) => setOpened(key, e.currentTarget.open)}>
     <summary class="{nav} list-none font-semibold text-ink hover:bg-hover"><span class="transition-transform group-open/section:rotate-90"><Icon name="chevron" /></span>{text}</summary>
-    {@render body()}
+    <ul class="tree">{@render body()}</ul>
   </details>
 {/snippet}
 {#snippet eventLinks()}
   {#each classes?.categories.filter((c) => c.events) ?? [] as c (c.code)}
-    {@render item(c.name, (view.page === 'events' || view.page === 'event') && view.category === c.code, () => (view = { page: 'events', category: c.code }), c.photos)}
+    <li>{@render item(c.name, (view.page === 'events' || view.page === 'event') && view.category === c.code, () => (view = { page: 'events', category: c.code }), c.photos)}</li>
   {/each}
-  {#if classes?.unassigned}{@render link(t`사건에 넣지 않음`, { unassigned: true }, classes.unassigned)}{/if}
+  {#if classes?.unassigned}<li>{@render link(t`사건에 넣지 않음`, { unassigned: true }, classes.unassigned)}</li>{/if}
 {/snippet}
-{#snippet themeLinks()}{#each classes?.themes ?? [] as x (x.theme)}{@render link(t(THEMES[x.theme]), { theme: x.theme }, x.photos)}{/each}{/snippet}
+{#snippet themeLinks()}{#each classes?.themes ?? [] as x (x.theme)}<li>{@render link(themeName(x.theme), { theme: x.theme }, x.photos)}</li>{/each}{/snippet}
 {#snippet albumLinks()}{@render branch(tree)}{/snippet}
 <!-- 사진 앱처럼 폴더 안에 폴더와 앨범을 둔다. 펼침은 바깥 폴더와 섞이지 않게 저마다의 상태로 그린다. -->
 {#snippet branch(folder: AlbumFolder)}
   {#each folder.children as child (`${child.kind}/${child.path}`)}
+    <li>
     {#if child.kind === 'folder'}
       {@const key = `albums/${child.path}`}
       {@const open = opened.includes(key)}
       <details {open} ontoggle={(e) => setOpened(key, e.currentTarget.open)}>
-        <summary class="{nav} list-none {tone(false)}" title={child.name}><span class="transition-transform {open ? 'rotate-90' : ''}"><Icon name="chevron" /></span><Icon name="layout" /><span class="min-w-0 flex-1 truncate">{child.name}</span></summary>
-        <div class="ml-4 border-l border-line pl-1">{@render branch(child)}</div>
+        <summary class="{nav} list-none font-medium text-ink hover:bg-hover" title={child.name}><span class="transition-transform {open ? 'rotate-90' : ''}"><Icon name="chevron" /></span><Icon name="layout" /><span class="min-w-0 flex-1 truncate">{child.name}</span></summary>
+        <ul class="tree">{@render branch(child)}</ul>
       </details>
-    {:else}{@render link(child.name, { album: child.path }, child.count, 'photo')}{/if}
+    {:else}{@render link(child.name, { album: child.path }, child.count, 'photo', child.path.split('/').map((x) => x.replaceAll(':', '/')).join(' › '))}{/if}
+    </li>
   {/each}
 {/snippet}
 
+<svelte:window onfocus={returned} />
 <div class="flex h-screen flex-col">
   <header class="drag grid h-13 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 border-b border-line bg-surface pr-3 {trafficLights ? 'pl-20' : 'pl-4'}">
     <div class="flex items-center gap-2.5"><BrandMark /><h1 class="heading whitespace-nowrap">{APP_NAME}</h1></div>
@@ -142,7 +159,7 @@
   </header>
 
   <div class="flex min-h-0 flex-1">
-    <nav class="w-65 shrink-0 overflow-y-auto border-r border-line bg-surface p-2" aria-label={t`메뉴`}>
+    <nav class="w-72 shrink-0 overflow-y-auto border-r border-line bg-surface p-2" aria-label={t`메뉴`}>
       <button class="btn btn-primary mb-2 min-h-8 w-full" disabled={busy || !job} onclick={() => run('syncNew', {})}><Icon name="sync" />{t(SYNC_NEW_LABEL)}</button>
       {@render item(t`현황`, view.page === 'dashboard', () => (view = { page: 'dashboard' }), undefined, 'overview')}
       {@render item(t`동기화`, view.page === 'sync', () => (view = { page: 'sync' }), undefined, 'plans')}

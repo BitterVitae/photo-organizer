@@ -1,6 +1,9 @@
-import { CATEGORIES, CUSTOM, GROUPING, LIMITS, locale, msg, t, THEMES, type CategoryCode, type Theme } from '@photo-organizer/foundation';
+import { categoryName, CUSTOM, GROUPING, LIMITS, locale, msg, t, THEMES, themeName, type CategoryCode, type Theme } from '@photo-organizer/foundation';
 import { z } from 'zod';
 import { weekdayName } from './schedule.ts';
+
+// 화면의 CSP 가 코드 생성을 막으므로 zod 가 시험해 보지 않게 한다.
+z.config({ jitless: true });
 
 /** 사용자가 화면에서 만드는 정리 방식. 코드가 아니라 고른 값만 저장한다(결정 0010). */
 export const SPLITTABLE = ['TRAVEL_ABROAD', 'TRAVEL_DOMESTIC', 'HIKING', 'EXHIBITION', 'PERFORMANCE'] as const satisfies readonly CategoryCode[];
@@ -9,6 +12,12 @@ export const LAYOUT_PARTS = {
   category: msg('카테고리'), month: msg('월별'), eventDay: msg('사건 이름, 날짜마다'), event: msg('사건 이름, 사건마다 하나'), date: msg('촬영한 날짜'),
 } as const;
 export type LayoutPart = keyof typeof LAYOUT_PARTS;
+
+/** 사용자가 정한 이름. 줄바꿈 같은 제어 문자는 폴더 이름과 확인 창을 어지럽힌다. */
+export const NAMES = z.record(z.string().min(1), z.string().trim().max(LIMITS.categoryName).regex(/^\P{Cc}*$/u));
+/** 저장하는 모양. used 는 앨범에 쓴 적이 있는 이름과 그 주인이다. */
+export const NAMING = z.strictObject({ names: NAMES, inAlbums: z.boolean(), used: z.record(z.string(), z.strictObject({ key: z.string(), name: z.string() })) });
+export type SavedNaming = z.infer<typeof NAMING>;
 
 const unique = (list: readonly string[]) => new Set(list).size === list.length;
 /** 조건에서 고를 수 있는 카테고리. 위의 방법들이 나눈 결과다. */
@@ -59,7 +68,7 @@ export type GroupingPreview = { events: number; steps: { events: number; matched
 export type ConditionHints = { places: string[]; scenes: string[] };
 export const LAYOUT_RULE = z.strictObject({
   levels: z.array(z.enum(Object.keys(LAYOUT_PARTS) as [LayoutPart, ...LayoutPart[]])).min(1).refine(unique).refine((l) => !(l.includes('event') && l.includes('eventDay'))),
-  /** 맛집·음식을 월별 앨범에도 함께 넣는다 */ themes: z.boolean(),
+  /** 내용별 앨범에도 함께 넣는다 */ themes: z.boolean(),
 });
 export type GroupingRule = z.infer<typeof GROUPING_RULE>;
 export type LayoutRule = z.infer<typeof LAYOUT_RULE>;
@@ -75,8 +84,8 @@ function describeCondition(c: Condition): string {
   switch (c.on) {
     case 'place': return t`장소에 '${c.text}'`;
     case 'scene': return t`장면이 '${c.text}'`;
-    case 'theme': return t(THEMES[c.is]);
-    case 'category': return t`결과가 ${t(CATEGORIES[c.is])}`;
+    case 'theme': return themeName(c.is);
+    case 'category': return t`결과가 ${categoryName(c.is)}`;
     case 'dates': return `${c.from} ~ ${c.to}`;
     case 'months': return c.in.map(monthName).join('·');
     case 'weekdays': return c.in.map(weekdayName).join('·');
@@ -90,7 +99,7 @@ export function describeWhen(w: When, outer = true): string {
 }
 export function describeStep(s: Step): string {
   switch (s.use) {
-    case 'keep': return s.keep.length ? t`사건으로 나눔: ${s.keep.map((k) => t(CATEGORIES[k])).join(', ')}` : t`모두 월별로 모음`;
+    case 'keep': return s.keep.length ? t`사건으로 나눔: ${s.keep.map((k) => categoryName(k)).join(', ')}` : t`모두 월별로 모음`;
     case 'join': return t`${s.days}일 안에 다시 떠난 여행은 합침`;
     case 'split': return [...(s.day ? [t`날짜마다`] : []), ...(s.hours ? [t`${s.hours}시간 간격마다`] : [])].join(' · ');
     case 'busy': return t`하루 ${s.photos}장 이상이면 나들이`;

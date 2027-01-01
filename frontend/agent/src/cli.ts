@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { describeFailures, describePlan, describeProgress, describeUnverified, NOTHING_TO_SYNC, PLAN_STATUS_LABELS, type CommandName, type Commands, type Overview, type PlanSummary } from '@photo-organizer/api';
 import { PhotosAppAlbums, PhotosAppExporter } from '@photo-organizer/engine';
-import { ENV, GATEWAY, SYNC, THEMES, setLanguage, t } from '@photo-organizer/foundation';
+import { ENV, GATEWAY, SYNC, setLanguage, t, themeName } from '@photo-organizer/foundation';
 import { confirmWithMacDialog, Host, loadOrCreateToken, macLanguage, resolvePaths, startGateway, type Confirm } from '@photo-organizer/host';
 
 const language = macLanguage();
@@ -63,7 +63,7 @@ const commands: Record<string, () => Promise<void>> = {
   async categories() {
     const c = await call('getClassification', {});
     console.log(t`[사건]`); for (const x of c.categories) console.log(t`  ${x.name}: 사건 ${x.events}, 사진 ${x.photos}`);
-    console.log(t`[사진 내용]`); for (const x of c.themes) console.log(`  ${t(THEMES[x.theme])}: ${x.photos}`);
+    console.log(t`[사진 내용]`); for (const x of c.themes) console.log(`  ${themeName(x.theme)}: ${x.photos}`);
     console.log(t`사건에 넣지 않은 사진: ${c.unassigned}`);
   },
   async status() {

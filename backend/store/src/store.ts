@@ -139,6 +139,17 @@ const MIGRATIONS = [`
   -- 사용자가 만든 정리 방식. 고치지 않고 새로 만들거나 지우기만 해서, 같은 id 는 언제나 같은 결과를 낸다.
   CREATE TABLE custom_strategies (
     strategy_id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('classifier','layout')), name TEXT NOT NULL, rule TEXT NOT NULL, created_at TEXT NOT NULL);
+`, `
+  -- 구조는 그대로다. settings 의 names(사용자가 정한 이름)를 모르는 이전 버전이 기본 이름으로 앨범을 또 만들지 않게 버전만 올린다.
+`, `
+  -- 사진 한 장에 내용을 여러 개 붙인다. 앨범에 들어갈 사진이 크게 늘어 전에 한 승인으로는 부족하므로, 확인 창 생략을 꺼서 다음 동기화 때 묻는다.
+  CREATE TABLE photo_contents (photo_id TEXT NOT NULL REFERENCES photos, theme TEXT NOT NULL, PRIMARY KEY (photo_id, theme)) WITHOUT ROWID;
+  INSERT INTO photo_contents SELECT photo_id, theme FROM photo_themes;
+  DROP TABLE photo_themes;
+  ALTER TABLE photo_contents RENAME TO photo_themes;
+  CREATE INDEX themes_by_name ON photo_themes (theme);
+  CREATE TABLE content_marks (photo_id TEXT NOT NULL REFERENCES photos, theme TEXT NOT NULL, fits INTEGER NOT NULL, PRIMARY KEY (photo_id, theme)) WITHOUT ROWID;
+  UPDATE settings SET value='off' WHERE name='quickSync';
 `];
 
 /** 복사 검증을 할 수 있어 계획에 넣을 수 있는 사진. 계획과 현황이 같은 기준을 쓴다. */
@@ -151,7 +162,7 @@ export type ScanResult = { seen: number; added: number; changed: number; missing
 /** schedulesPaused: 예약 전체를 멈춤. heavyOnBattery: 배터리로 쓰는 동안에도 오래 걸리는 예약을 돌림 */
 export type SettingName = 'quickSync' | 'schedulesPaused' | 'heavyOnBattery';
 /** language: 화면 언어(없으면 Mac 을 따름). contentLanguage: 앨범과 사건 이름의 언어 */
-export type TextSettingName = 'language' | 'contentLanguage' | 'classifier' | 'layout';
+export type TextSettingName = 'language' | 'contentLanguage' | 'classifier' | 'layout' | 'names' | 'contentAlbums' | 'contentLabels';
 export class Store {
   readonly db: DatabaseSync;
   constructor(file: string) {

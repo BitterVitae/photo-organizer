@@ -39,7 +39,8 @@ function abroadFrom(own: P[]): Abroad {
 const dateOf = (p: P) => p.local!.slice(0, 10);
 const dayName = (day: number) => new Date(day * DAY).toISOString().slice(0, 10);
 
-export function themeOf(p: AnalysisPhoto): Theme {
+/** 사건을 정할 때 보는 대표 내용 하나. 사진에 붙이는 내용 전부는 contents.ts 가 정한다. */
+function themeOf(p: AnalysisPhoto): Theme {
   return THEME_RULES.find((r) => has(p, r.labels, r.min))?.theme ?? 'OTHER';
 }
 
@@ -413,4 +414,4 @@ function draft(category: CategoryCode, title: string, photos: P[], confidence: n
 }
 
 /** 기본 분류 전략(결정 0004): 사진 앱의 위치와 라벨을 규칙으로 판단한다. */
-export const ruleClassifier: PhotoClassifier = { version: A.version, group: analyze, themeOf };
+export const ruleClassifier: PhotoClassifier = { version: A.version, group: analyze };

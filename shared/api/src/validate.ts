@@ -1,8 +1,9 @@
+import { CONTENT_ALBUMS, LEARNED, MARK } from './contents.ts';
 import { z } from 'zod';
 import { type Language, LANGUAGES, LIMITS, SCHEDULE, THEMES, type Theme } from '@photo-organizer/foundation';
 import type { CommandName, Commands } from './commands.ts';
 import { SYSTEM_TIMEZONE } from './cron.ts';
-import { CUSTOM_STRATEGY, GROUPING_RULE, LAYOUT_RULE } from './custom.ts';
+import { CUSTOM_STRATEGY, GROUPING_RULE, LAYOUT_RULE, NAMES } from './custom.ts';
 import { JOBS, MISFIRES, OVERLAPS, PROFILES } from './schedule.ts';
 
 export const PHOTO_ID = /^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$/;
@@ -34,6 +35,11 @@ export const PARSERS: { [N in CommandName]: z.ZodType<Commands[N]['args']> } = {
   setStrategies: z.strictObject({ classifier: z.string().min(1), layout: z.string().min(1), regroup: z.boolean().optional() }),
   addStrategy: z.strictObject({ strategy: CUSTOM_STRATEGY }), deleteStrategy: z.strictObject({ id: z.uuid() }), previewLayout: z.strictObject({ rule: LAYOUT_RULE }), previewGrouping: z.strictObject({ rule: GROUPING_RULE }), getConditionHints: none,
   setLanguage: z.strictObject({ to: z.enum(['system', ...Object.keys(LANGUAGES) as Language[]]) }),
+  getContents: none,
+  setContents: z.strictObject({ albums: CONTENT_ALBUMS, labels: LEARNED }),
+  markContent: MARK,
+  getNames: none,
+  setNames: z.strictObject({ names: NAMES, inAlbums: z.boolean() }),
   addCategory: z.strictObject({ name: z.string().trim().min(1).max(LIMITS.categoryName) }),
   createPlan: z.strictObject({ limit: z.int().positive().optional() }),
   requestApproval: plan, resumePlan: plan, cancelPlan: plan,

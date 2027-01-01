@@ -6,7 +6,7 @@ export type AnalysisPhoto = {
   id: string; /** 촬영지 현지 시각. 모르거나 믿을 수 없으면 null */ local: string | null;
   lat: number | null; lon: number | null; altitude: number | null; country: string | null; province: string | null;
   /** 장소 이름(poi·area·county·venue). 자세한 것부터 */ places: string[]; labels: string[];
-  isScreenshot: boolean; sourceApp: string | null;
+  isScreenshot: boolean; sourceApp: string | null; /** 사진에 담긴 내용 전부. 하나도 모르면 OTHER 하나다 */ contents: readonly Theme[];
 };
 export type Assignment = { photoId: string; confidence: number; reason: string };
 export type EventDraft = {
@@ -20,14 +20,13 @@ export interface PhotoClassifier {
   readonly version: string;
   /** 받은 사진을 빠짐없이 정확히 한 사건에 넣는다. */
   group(photos: AnalysisPhoto[]): EventDraft[];
-  themeOf(photo: AnalysisPhoto): Theme;
 }
 
 /** 폴더 구성 전략이 보는 사진 한 장과 그 사진이 든 사건 */
 export type AlbumItem = {
   category: { code: string; name: string }; title: string; startDate: string | null; endDate: string | null;
   /** 일상처럼 여러 일을 모은 사건이라 사건 이름으로 앨범을 만들지 않는다. */ collective: boolean;
-  /** 촬영일(YYYY-MM-DD) */ photoDate: string | null; theme: Theme | null;
+  /** 촬영일(YYYY-MM-DD) */ photoDate: string | null; /** 함께 넣을 내용별 앨범. 그날 사진과 사용자가 고른 것을 보고 이미 추렸다 */ themes: readonly Theme[];
 };
 
 /** 폴더 구성 전략: 확정한 사진을 넣을 앨범을 정한다. */

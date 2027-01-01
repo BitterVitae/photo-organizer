@@ -1,6 +1,6 @@
 <script lang="ts">
   import { describeWhen, newStep, SESSION_HOURS, SPANS, SPLITTABLE, STEPS, type ConditionHints, type GroupingPreview, type Step } from '@photo-organizer/api/custom';
-  import { CATEGORIES, CUSTOM, LIMITS, locale, MONTHLY, t } from '@photo-organizer/foundation';
+  import { categoryName, CUSTOM, LIMITS, locale, MONTHLY, t } from '@photo-organizer/foundation';
   import { onMount } from 'svelte';
   import Conditions from './Conditions.svelte';
   import type { Call } from './types.ts';
@@ -33,7 +33,7 @@
         </span>
       </div>
       {#if step.use === 'keep'}
-        <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1">{#each SPLITTABLE as code (code)}<label class="flex cursor-pointer items-center gap-2"><input type="checkbox" class="size-4 accent-accent" value={code} bind:group={step.keep} />{t(CATEGORIES[code])}</label>{/each}</div>
+        <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1">{#each SPLITTABLE as code (code)}<label class="flex cursor-pointer items-center gap-2"><input type="checkbox" class="size-4 accent-accent" value={code} bind:group={step.keep} />{categoryName(code)}</label>{/each}</div>
         <p class="muted mt-1">{t`고르지 않은 것은 월별 일상에 모읍니다. 캡처와 받은 사진은 언제나 따로 모읍니다.`}</p>
       {:else if step.use === 'join'}<label class="mt-2 flex items-center gap-2"><input type="number" class="field w-20" min="1" max={CUSTOM.maxJoinDays} bind:value={step.days} required />{t`일 안에 다시 떠나면 한 여행`}</label>
       {:else if step.use === 'busy'}<label class="mt-2 flex items-center gap-2"><input type="number" class="field w-20" min="2" max={CUSTOM.maxPhotos} bind:value={step.photos} required />{t`장 이상 찍은 날`}</label>

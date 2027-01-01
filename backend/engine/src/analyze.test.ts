@@ -14,7 +14,7 @@ const NOWHERE: Spot = { lat: null, lon: null, country: null, province: null };
 
 let n = 0;
 const shot = (at: string, spot: Spot, more: Partial<AnalysisPhoto> = {}): AnalysisPhoto =>
-  ({ id: `P${n++}`, local: `${at}:00`, altitude: null, places: [], labels: [], isScreenshot: false, sourceApp: null, ...spot, ...more });
+  ({ id: `P${n++}`, local: `${at}:00`, altitude: null, places: [], labels: [], contents: [], isScreenshot: false, sourceApp: null, ...spot, ...more });
 const day = (date: string, spot: Spot, hours = [9, 11, 13, 15, 17], more: Partial<AnalysisPhoto> = {}) => hours.map((h) => shot(`${date}T${String(h).padStart(2, '0')}:00`, spot, more));
 /** 생활권을 정해 줄 평소 사진 */
 const life = Array.from({ length: 20 }, (_, i) => day(`2026-03-${String(i + 1).padStart(2, '0')}`, SEOUL, [12])).flat();

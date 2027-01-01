@@ -27,6 +27,8 @@ function translate(to: Language, key: string, args: readonly string[]): string {
   return typeof found === 'function' ? found(...args) : found.replace(/\{(\d+)\}/g, (_, i: string) => args[Number(i)] ?? '');
 }
 const tag = (to: () => Language): Tag => (text, ...args) => translate(to(), keyOf(text), args.map(String));
+/** 상수 표의 문구를 정해진 언어로 */
+export const inLanguage = (to: Language, text: string): string => translate(to, text, []);
 /** 화면·터미널·확인 창에 보여 줄 말 */
 export const t: Tag = tag(() => ui);
 /** 사진 앱과 폴더에 남는 이름 */

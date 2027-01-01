@@ -1,7 +1,7 @@
 <script lang="ts">
   import { CONDITIONS, FOUND_AS, monthName, newCondition, newWhen, type Condition, type ConditionHints, type When } from '@photo-organizer/api/custom';
   import { weekdayName } from '@photo-organizer/api/schedule';
-  import { CATEGORIES, CUSTOM, t, THEMES } from '@photo-organizer/foundation';
+  import { categoryName, CUSTOM, t, THEMES, themeName, type Theme } from '@photo-organizer/foundation';
   import Conditions from './Conditions.svelte';
   /** 괄호 하나. 안에 조건과 또 다른 괄호를 둔다. */
   let { when = $bindable(), hints, onRemove }: { when: When; hints: ConditionHints | null; onRemove?: () => void } = $props();
@@ -31,8 +31,8 @@
           <select class="field" aria-label={t`조건 종류`} value={c.on} onchange={(e) => change(at, e.currentTarget.value)}>{#each kinds as k (k)}<option value={k}>{t(CONDITIONS[k])}</option>{/each}</select>
           {#if c.on === 'place' || c.on === 'scene'}
             <input class="field w-56" aria-label={t(CONDITIONS[c.on])} list="{id}-{c.on}" bind:value={c.text} maxlength={CUSTOM.text} required placeholder={c.on === 'place' ? t`이 말이 들어간 장소` : t`목록에서 고르세요`} />
-          {:else if c.on === 'theme'}<select class="field" aria-label={t(CONDITIONS.theme)} bind:value={c.is}>{#each Object.entries(THEMES) as [code, name] (code)}<option value={code}>{t(name)}</option>{/each}</select>
-          {:else if c.on === 'category'}<select class="field" aria-label={t(CONDITIONS.category)} bind:value={c.is}>{#each FOUND_AS as code (code)}<option value={code}>{t(CATEGORIES[code])}</option>{/each}</select>
+          {:else if c.on === 'theme'}<select class="field" aria-label={t(CONDITIONS.theme)} bind:value={c.is}>{#each Object.keys(THEMES) as Theme[] as code (code)}<option value={code}>{themeName(code)}</option>{/each}</select>
+          {:else if c.on === 'category'}<select class="field" aria-label={t(CONDITIONS.category)} bind:value={c.is}>{#each FOUND_AS as code (code)}<option value={code}>{categoryName(code)}</option>{/each}</select>
           {:else if c.on === 'dates'}<input type="date" class="field" aria-label={t`시작일`} bind:value={c.from} max={c.to} required /><span>~</span><input type="date" class="field" aria-label={t`마지막 날`} bind:value={c.to} min={c.from} required />
           {:else if c.on === 'months'}<span class="flex flex-wrap gap-1">{#each MONTHS as m (m)}<button type="button" class={chip(c.in.includes(m))} aria-pressed={c.in.includes(m)} onclick={() => flip(c, m)}>{monthName(m)}</button>{/each}</span>
           {:else if c.on === 'weekdays'}<span class="flex flex-wrap gap-1">{#each DAYS as d (d)}<button type="button" class={chip(c.in.includes(d))} aria-pressed={c.in.includes(d)} onclick={() => flip(c, d)}>{weekdayName(d)}</button>{/each}</span>

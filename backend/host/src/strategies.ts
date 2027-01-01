@@ -1,7 +1,7 @@
 import { describeCustom } from '@photo-organizer/api';
 import type { CustomStrategy, LayoutRule, AlbumItem, AlbumLayout, PhotoClassifier, Strategies, StrategyChoice, StrategyOptions } from '@photo-organizer/api';
 import { abroadOnly, byDay, byMonth, byRegion, bySession, busyDays, customClassifier, joinedTrips, ruleClassifier, tripsOnly, workTrips } from '@photo-organizer/engine';
-import { c, CATEGORIES, msg, t } from '@photo-organizer/foundation';
+import { c, CATEGORIES, filedCategory, msg, t } from '@photo-organizer/foundation';
 import { albumPaths, customLayout, eventLayout, monthLayout, nestedLayout, readCustom, yearCategoryLayout, type Store } from '@photo-organizer/store';
 
 /** 화면에서 고를 수 있는 전략. 새 전략은 여기에 한 줄 더하면 웹·Electron·CLI 에 함께 생긴다. 첫 번째가 기본이다. */
@@ -52,8 +52,8 @@ export function strategiesOf(store: Store, choice: StrategyChoice): Strategies {
 
 /** 화면에 보여 줄 예. 실제로 만들 이름과 같게 전략을 그대로 돌린다. */
 function examples(layout: AlbumLayout): string[] {
-  const trip = { category: { code: 'TRAVEL_ABROAD', name: c(CATEGORIES.TRAVEL_ABROAD) }, title: c('{0} 여행', c`일본`), startDate: '2026-04-11', endDate: '2026-04-13', collective: false, theme: null };
-  const daily: AlbumItem = { category: { code: 'DAILY', name: c(CATEGORIES.DAILY) }, title: '', startDate: '2026-03-01', endDate: '2026-03-31', photoDate: '2026-03-02', collective: true, theme: null };
+  const trip = { category: { code: 'TRAVEL_ABROAD', name: filedCategory('TRAVEL_ABROAD', c(CATEGORIES.TRAVEL_ABROAD)) }, title: c('{0} 여행', c`일본`), startDate: '2026-04-11', endDate: '2026-04-13', collective: false, themes: [] };
+  const daily: AlbumItem = { category: { code: 'DAILY', name: filedCategory('DAILY', c(CATEGORIES.DAILY)) }, title: '', startDate: '2026-03-01', endDate: '2026-03-31', photoDate: '2026-03-02', collective: true, themes: [] };
   const items: AlbumItem[] = [{ ...trip, photoDate: '2026-04-11' }, { ...trip, photoDate: '2026-04-12' }, daily];
   return [...new Set(items.flatMap((item) => albumPaths(layout, item)))];
 }

@@ -1,10 +1,10 @@
 <script lang="ts">
   import type { PhotoItem } from '@photo-organizer/api';
   import type { PhotoClient } from '@photo-organizer/api/commands';
-  import { locale, t } from '@photo-organizer/foundation';
+  import { CONTENTS, locale, t, themeName, type Content, type Theme } from '@photo-organizer/foundation';
   import Icon from './Icon.svelte';
   /** 사진 한 장을 크게 본다. 화살표로 앞뒤 사진을 보고 Esc 로 닫는다. */
-  let { client, photo, onMove, onClose }: { client: PhotoClient; photo: PhotoItem; /** 더 갈 곳이 없으면 null */ onMove: { previous: (() => void) | null; next: (() => void) | null }; onClose: () => void } = $props();
+  let { client, photo, onThemes, onError, onMove, onClose }: { client: PhotoClient; photo: PhotoItem; /** 사진의 내용을 고친 뒤 */ onThemes: (id: string, themes: Theme[]) => void; onError: (message: string) => void; /** 더 갈 곳이 없으면 null */ onMove: { previous: (() => void) | null; next: (() => void) | null }; onClose: () => void } = $props();
 
   let url = $state('');
   let failed = $state(false);
@@ -25,6 +25,14 @@
     const move = e.key === 'ArrowLeft' ? onMove.previous : e.key === 'ArrowRight' ? onMove.next : null;
     if (move) { e.preventDefault(); move(); }
   }
+  let marking = $state(false);
+  async function mark(theme: Content, fits: boolean) {
+    const { id } = photo;
+    marking = true;
+    const reply = await client.call('markContent', { photoId: id, theme, fits }).catch((e: Error) => ({ ok: false as const, message: e.message }));
+    marking = false;
+    if (reply.ok) onThemes(id, reply.value); else { onClose(); onError(reply.message); }
+  }
   const when = $derived(photo.capturedLocal ? new Date(photo.capturedLocal.slice(0, 19)).toLocaleString(locale(), { dateStyle: 'long', timeStyle: 'short' }) : t`날짜 없음`);
   const arrow = 'grid size-10 shrink-0 cursor-pointer place-items-center rounded-full bg-raised text-ink hover:bg-hover disabled:cursor-default disabled:opacity-30';
 </script>
@@ -44,6 +52,10 @@
         {#if url}<img class="absolute inset-0 h-full w-full object-contain" src={url} alt={t`${when} 사진`} />{:else}<p class="muted">{failed ? t`미리보기가 없습니다.` : t`불러오는 중`}</p>{/if}
       </div>
       <button class={arrow} aria-label={t`다음 사진`} disabled={!onMove.next} onclick={() => onMove.next?.()}><Icon name="chevron" /></button>
+    </div>
+    <div class="flex flex-wrap items-center justify-center gap-1.5" role="group" aria-label={t`사진 내용`}>
+      <span class="muted mr-1">{t`사진 내용`}</span>
+      {#each CONTENTS as theme (theme)}{@const on = photo.themes.includes(theme)}<button type="button" class="btn {on ? 'border-accent text-accent' : ''}" aria-pressed={on} disabled={marking} title={on ? t`누르면 이 내용에서 뺍니다.` : t`누르면 이 내용에 넣습니다.`} onclick={() => mark(theme, !on)}>{themeName(theme)}</button>{/each}
     </div>
   </div>
 </dialog>

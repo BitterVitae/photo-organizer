@@ -50,5 +50,14 @@ body {
   .field { @apply min-h-7 rounded-md border border-line bg-canvas px-2 py-1 text-body text-ink hover:border-line-strong; }
   .card { @apply rounded-xl border border-line bg-surface p-4; }
   .muted { @apply text-muted; }
+  /* 왼쪽 메뉴의 트리. 부모의 화살표 아래로 선을 내리고 자식마다 가지를 잇는다. --row 는 그 줄의 안쪽 여백이다. */
+  .tree { margin-left: calc(var(--row, 0.75rem) + 0.5rem); }
+  .tree > li { --row: 0.375rem; position: relative; padding-left: 0.625rem; }
+  .tree > li::before, .tree > li::after { content: ''; position: absolute; left: 0; top: 0; background: var(--line-strong); }
+  .tree > li::before { width: 1px; height: 100%; }
+  .tree > li:last-child::before { height: 1rem; }
+  .tree > li::after { top: 1rem; width: 0.5rem; height: 1px; }
   .heading { @apply text-title font-semibold; }
 }
+/* 아이콘이 없는 자식은 글자가 부모 글자와 같은 자리에 오지 않게 더 들여쓴다. 유틸리티 여백보다 앞서도록 레이어 밖에 둔다. */
+.tree > li > button:not(:has(> svg)) { padding-left: 1.25rem; }

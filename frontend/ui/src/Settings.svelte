@@ -2,6 +2,8 @@
   import type { LanguageSetting } from '@photo-organizer/api';
   import type { Scheduler } from '@photo-organizer/api/schedule';
   import { LANGUAGES, t } from '@photo-organizer/foundation';
+  import Contents from './Contents.svelte';
+  import Names from './Names.svelte';
   import QuickSync from './QuickSync.svelte';
   import Strategies from './Strategies.svelte';
   import type { Call } from './types.ts';
@@ -39,4 +41,6 @@
     <label class="mt-3 flex w-fit cursor-pointer items-center gap-2 font-medium"><input type="checkbox" class="size-4 accent-accent" checked={scheduler.heavyOnBattery} onchange={(e) => setBattery(e.currentTarget)} />{t`배터리로 쓸 때도 예약한 동기화와 복사 실행`}</label>
   {/if}
 </section>
+<section class="card mb-4 text-body"><Names {busy} {revision} {run} {call} /></section>
+<section class="card mb-4 text-body"><Contents {busy} {revision} {run} {call} /></section>
 <section class="card text-body"><Strategies {busy} {revision} {run} {call} /></section>

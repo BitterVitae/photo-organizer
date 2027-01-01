@@ -1,17 +1,17 @@
 import type { AlbumItem, AlbumLayout, LayoutPart, LayoutRule } from '@photo-organizer/api';
-import { THEME_ALBUMS, THEMES, c, t } from '@photo-organizer/foundation';
+import { c, filedTheme, t } from '@photo-organizer/foundation';
 import { folderName } from '@photo-organizer/library';
 
 const year = (date: string) => date.slice(0, 4), month = (date: string) => c`${date.slice(5, 7)}월`;
 
 /** 기본 폴더 구성(결정 0003): 연도/카테고리/날짜와 이름. 모은 사건과 따로 볼 내용은 월별이다. */
 export const yearCategoryLayout: AlbumLayout = {
-  albumsFor({ category, title, startDate, endDate, collective, photoDate, theme }) {
+  albumsFor({ category, title, startDate, endDate, collective, photoDate, themes: contents }) {
     // 하루짜리는 사건의 날짜를, 여러 날이면 사진의 날짜를 쓴다.
     const day = startDate !== null && startDate === endDate ? startDate : photoDate;
     return [
       ...(day ? [[year(day), category.name, collective ? month(day) : `${day.slice(5)} ${folderName(title)}`]] : []),
-      ...(photoDate && theme && THEME_ALBUMS.includes(theme) ? [[year(photoDate), c(THEMES[theme]), month(photoDate)]] : []),
+      ...(photoDate ? contents.map((x) => [year(photoDate), filedTheme(x), month(photoDate)]) : []),
     ];
   },
 };
@@ -33,8 +33,8 @@ export const nestedLayout: AlbumLayout = {
 
 /** 연도/월/카테고리. 사건 이름은 쓰지 않는다. */
 export const monthLayout: AlbumLayout = {
-  albumsFor: ({ category, photoDate, theme }) => photoDate ? [
-    [year(photoDate), month(photoDate), category.name], ...(theme && THEME_ALBUMS.includes(theme) ? [[year(photoDate), month(photoDate), c(THEMES[theme])]] : []),
+  albumsFor: ({ category, photoDate, themes: contents }) => photoDate ? [
+    [year(photoDate), month(photoDate), category.name], ...contents.map((x) => [year(photoDate), month(photoDate), filedTheme(x)]),
   ] : [],
 };
 
@@ -43,7 +43,7 @@ export const monthLayout: AlbumLayout = {
  * 일상처럼 모은 사건은 이름이 없으므로 그 자리에 카테고리나 월 가운데 빠진 것을 쓴다.
  */
 export const customLayout = ({ levels, themes }: LayoutRule): AlbumLayout => ({
-  albumsFor({ category, title, startDate, endDate, collective, photoDate, theme }) {
+  albumsFor({ category, title, startDate, endDate, collective, photoDate, themes: contents }) {
     const oneDay = startDate !== null && startDate === endDate;
     // 사건 이름 자리가 이미 날짜나 달을 나타내면 날짜 단계를 또 만들지 않는다.
     const dated = levels.includes('eventDay') || (levels.includes('event') && (collective || oneDay || startDate === null));
@@ -60,7 +60,7 @@ export const customLayout = ({ levels, themes }: LayoutRule): AlbumLayout => ({
     // 날짜별로 나누는데 촬영일을 모르면 둘 앨범이 없다.
     const names = levels.includes('date') && !dated && !day ? [] : levels.flatMap(level);
     const at = (d: string, name: string) => levels[0] === 'month' ? [year(d), month(d), name] : [year(d), name, month(d)];
-    return [...(base && names.length ? [[year(base), ...names]] : []), ...(themes && photoDate && theme && THEME_ALBUMS.includes(theme) ? [at(photoDate, c(THEMES[theme]))] : [])];
+    return [...(base && names.length ? [[year(base), ...names]] : []), ...(themes && photoDate ? contents.map((x) => at(photoDate, filedTheme(x))) : [])];
   },
 });
 

@@ -1,8 +1,9 @@
-import type { Theme } from '@photo-organizer/foundation';
+import type { Content, Theme } from '@photo-organizer/foundation';
 import type { ProfileName, RunInfo, ScheduleInfo, Scheduler, ScheduleRule } from './schedule.ts';
 import type { ConditionHints, CustomStrategy, GroupingPreview, GroupingRule, LayoutRule } from './custom.ts';
+import type { ContentInfo, Learned, Mark } from './contents.ts';
 import type { StrategyChoice, StrategyOptions } from './strategy.ts';
-import type { AlbumInfo, Classification, EventInfo, EventStatus, JobState, LanguageSetting, LanguageState, Overview, PhotoPage, PlanSummary, QuickSync, Reply } from './types.ts';
+import type { AlbumInfo, Classification, EventInfo, EventStatus, JobState, LanguageSetting, LanguageState, NameOptions, Overview, PhotoPage, PlanSummary, QuickSync, Reply } from './types.ts';
 
 type PlanRef = { planId: number };
 /** 하나만 고른다. 아무것도 없으면 전체 */
@@ -61,6 +62,14 @@ export type Commands = {
   getConditionHints: { args: Record<string, never>; result: ConditionHints };
   getLanguage: { args: Record<string, never>; result: LanguageState };
   setLanguage: { args: { to: LanguageSetting }; result: null };
+  getNames: { args: Record<string, never>; result: NameOptions };
+  /** names 에 든 항목만 바꾼다. 빈 글자는 기본 이름으로 되돌린다. 이미 만든 앨범의 이름이 달라지면 새 앨범이 생기므로 Mac 확인 창에서 승인해야 한다. */
+  setNames: { args: { names: Record<string, string>; inAlbums: boolean }; result: null };
+  getContents: { args: Record<string, never>; result: ContentInfo[] };
+  /** 내용별 앨범과 장면 이름을 정한다. 이미 만든 앨범이 있는데 앨범이 달라지면 Mac 확인 창에서 승인해야 한다. */
+  setContents: { args: { albums: Content[]; labels: Learned }; result: null };
+  /** 사진 한 장에 이 내용이 맞는지 정한다. 기준을 다듬는 예시로도 쓴다. 바뀐 내용을 돌려준다. */
+  markContent: { args: Mark; result: Theme[] };
   addCategory: { args: { name: string }; result: { code: string } };
   /** 계획만 만든다. 받을 것이 없으면 null */
   createPlan: { args: { limit?: number | undefined }; result: PlanSummary | null };
@@ -74,7 +83,7 @@ export type CommandName = keyof Commands;
 const NAMES: Record<CommandName, true> = {
   getOverview: true, listAlbums: true, listPhotos: true, listPlans: true, getJob: true,
   analyze: true, getClassification: true, listEvents: true, setEventStatus: true, editEvent: true, mergeEvents: true, splitEvent: true, movePhotos: true, addCategory: true, exportAlbums: true, syncNew: true, getQuickSync: true, setQuickSync: true,
-  getStrategies: true, setStrategies: true, addStrategy: true, deleteStrategy: true, previewLayout: true, previewGrouping: true, getConditionHints: true, getLanguage: true, setLanguage: true,
+  getStrategies: true, setStrategies: true, addStrategy: true, deleteStrategy: true, previewLayout: true, previewGrouping: true, getConditionHints: true, getLanguage: true, setLanguage: true, getNames: true, setNames: true, getContents: true, setContents: true, markContent: true,
   listSchedules: true, saveSchedule: true, setScheduleOn: true, deleteSchedule: true, runSchedule: true, addProfile: true, listRuns: true, getScheduler: true, setScheduler: true,
   collect: true, createPlan: true, requestApproval: true, resumePlan: true, cancelPlan: true,
 };

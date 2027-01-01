@@ -1,3 +1,4 @@
+import { contentsOf, type Seen } from './contents.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { describeWhen, type Condition, type RuleStep, type Step, type When } from '@photo-organizer/api';
@@ -11,8 +12,9 @@ const BUSAN: Spot = { lat: 35.16, lon: 129.16, country: '대한민국', province
 const JEJU: Spot = { lat: 33.45, lon: 126.56, country: '대한민국', province: '제주특별자치도', places: ['제주시'] };
 const TOKYO: Spot = { lat: 35.68, lon: 139.76, country: '일본', province: '도쿄도', places: ['시부야구'] };
 let n = 0;
+const seen = (p: Seen): AnalysisPhoto => ({ ...p, contents: contentsOf([p]).get(p.id)! });
 const day = (date: string, spot: Spot, hours = [9, 11, 13, 15, 17], more: Partial<AnalysisPhoto> = {}): AnalysisPhoto[] =>
-  hours.map((h) => ({ id: `P${n++}`, local: `${date}T${String(h).padStart(2, '0')}:00:00`, altitude: null, labels: [], isScreenshot: false, sourceApp: null, ...spot, ...more }));
+  hours.map((h) => seen({ id: `P${n++}`, local: `${date}T${String(h).padStart(2, '0')}:00:00`, altitude: null, labels: [], isScreenshot: false, sourceApp: null, ...spot, ...more }));
 const d = (i: number) => String(i).padStart(2, '0');
 const life = Array.from({ length: 20 }, (_, i) => day(`2026-03-${d(i + 1)}`, SEOUL, [12])).flat();
 const capture = day('2026-03-02', SEOUL, [10], { isScreenshot: true });

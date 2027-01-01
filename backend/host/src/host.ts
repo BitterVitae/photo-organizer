@@ -1,9 +1,9 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ALBUMS_ONLY_ADDED, describeAlbums, describeBlocked, describeChanged, describeChecked, describeConfirmed, describeConfirming, describeLater, describeOpenPlans, describePlan, describeStaleAlbums, describeUnsure, describeUnverified, isCommandName, isOpenPlan, type LanguageSetting, isSureEvent, NOTHING_TO_SYNC, PHOTOS_UNCHANGED, PARSERS, QUICK_SYNC_LABEL, QUICK_SYNC_NOTES, QUICK_SYNC_ONLY_MAC, QUICK_SYNC_OFF, QUICK_SYNC_ON, DEFAULT_SCHEDULE, JOB_NAMES, JOBS, PROFILES, SCHEDULE_FAILED, SCHEDULE_SYNCED, StopError, PHOTO_ID, type CommandName, type Commands, type EventInfo, type JobState, type PlanSummary, type Reply, type ScheduleInfo, type Strategies } from '@photo-organizer/api';
-import { classify, conditionHints, previewGrouping, extractMetadata, forgetLostFiles, runPlan, type AlbumWriter, type OriginalExporter } from '@photo-organizer/engine';
-import { LANGUAGES, language, LIMITS, SCHEDULE, setLanguage, SYNC, t, type Language } from '@photo-organizer/foundation';
+import { classify, readContents, refreshContents, conditionHints, previewGrouping, extractMetadata, forgetLostFiles, runPlan, type AlbumWriter, type OriginalExporter } from '@photo-organizer/engine';
+import { baseCategory, EMOJI, LANGUAGES, language, LIMITS, SCHEDULE, setLanguage, SYNC, t, themeKey, THEMES, type Language, type Theme } from '@photo-organizer/foundation';
 import { albumItemKey, cleanSnapshots, PhotosLibrarySource, readPreview, readThumbnail, resolveCaptureDate } from '@photo-organizer/library';
-import { addCustom, deleteCustom, countAlbums, Events, originalPath, photoExists, readAlbums, readOverview, readPhotos, requireApproval, Schedules, Store, SyncPlans, type Outcome, type ScheduledRun } from '@photo-organizer/store';
+import { addCustom, markContent, checkNaming, isNamingLost, deleteCustom, countAlbums, Events, originalPath, photoExists, readAlbums, readCategories, readNaming, readOverview, readPhotos, requireApproval, Schedules, Store, SyncPlans, type Outcome, type ScheduledRun } from '@photo-organizer/store';
 import type { Confirm } from './confirm.ts';
 import { withLock } from './lock.ts';
 import { backupDatabase, checkHealth, cleanTemporary } from './maintenance.ts';
@@ -53,10 +53,10 @@ export class Host {
 
   /** 화면에서 고른 전략. 다른 프로그램에서 바꿨을 수 있어 쓸 때마다 읽는다. */
   #strategies(): Strategies { return { ...strategiesOf(this.#store, readChoice(this.#store)), ...this.#fixed }; }
-  #needChoice(): void { if (isLost(this.#store)) throw new Error(t`저장된 정리 방식을 읽을 수 없습니다. 환경설정에서 다시 고르세요.`); }
+  #needChoice(): void { if (isLost(this.#store)) throw new Error(t`저장된 정리 방식을 읽을 수 없습니다. 환경설정에서 다시 고르세요.`); if (isNamingLost(this.#store)) throw new Error(t`저장된 이름을 읽을 수 없습니다. 환경설정의 '이름 꾸미기' 에서 다시 저장하세요.`); }
   #languageSetting(): LanguageSetting { const saved = this.#store.text('language'); return saved !== null && Object.hasOwn(LANGUAGES, saved) ? saved as Language : 'system'; }
-  /** 다른 프로그램에서 바꾼 언어와 정리 방식을 읽는다. 그러지 않으면 옛 이름이나 구성으로 앨범을 또 만든다. */
-  #refresh(): void { this.#useLanguage(); this.#events.readLanguage(); this.#events.layout = this.#strategies().layout; }
+  /** 다른 프로그램에서 바꾼 언어, 이름, 정리 방식을 읽는다. 그러지 않으면 옛 이름이나 구성으로 앨범을 또 만든다. */
+  #refresh(): void { this.#useLanguage(); this.#events.readNaming(); this.#events.layout = this.#strategies().layout; }
   #useLanguage(): void { const setting = this.#languageSetting(); setLanguage(setting === 'system' ? this.#systemLanguage : setting); }
 
   readonly #handlers: Handlers = {
@@ -155,6 +155,30 @@ export class Host {
       });
       return null;
     },
+    getNames: () => {
+      const saved = readNaming(this.#store), item = (key: string, base: string, theme: boolean) => ({ key, theme, base, name: saved && Object.hasOwn(saved.names, key) ? saved.names[key]! : null, emoji: EMOJI[key] ?? null });
+      return { lost: isNamingLost(this.#store), items: [...readCategories(this.#store).map((x) => item(x.code, baseCategory(x.code, x.name), false)), ...(Object.keys(THEMES) as Theme[]).map((x) => item(themeKey(x), t(THEMES[x]), true))], inAlbums: saved?.inAlbums ?? false };
+    },
+    getContents: () => readContents(this.#events),
+    setContents: ({ albums, labels }) => this.#start('confirm', async () => {
+      const save = () => { this.#store.setText('contentAlbums', JSON.stringify([...new Set(albums)])); this.#store.setText('contentLabels', JSON.stringify(labels)); refreshContents(this.#events); };
+      const change = this.#events.contentsChange(save);
+      if (change) requireApproval(await this.#confirm({ question: t`내용별 앨범을 바꿀까요?`, details: [
+        t`다음 동기화 때: ${describeAlbums(countAlbums(change.more))}`, ...(change.stale ? [describeStaleAlbums(change.stale)] : []), '', t(ALBUMS_ONLY_ADDED)] }));
+      this.#store.transaction(save);
+      return t`내용별 앨범과 기준을 바꿨습니다. 다음 동기화부터 적용됩니다.`;
+    }),
+    markContent: (mark) => { this.#idleOnly(); if (!photoExists(this.#store, mark.photoId)) throw new Error(t`사진을 찾을 수 없습니다.`); return markContent(this.#store, mark); },
+    setNames: ({ names, inAlbums }) => this.#start('confirm', async () => {
+      const next = () => checkNaming(this.#store, { names: { ...readNaming(this.#store)?.names, ...names }, inAlbums });
+      const change = this.#events.namesChange(next(), isNamingLost(this.#store));
+      if (change) requireApproval(await this.#confirm({ question: t`앨범과 폴더 이름을 바꿀까요?`, details: [
+        t`다음 동기화 때: ${describeAlbums(countAlbums(change.more))}`, ...(change.stale ? [describeStaleAlbums(change.stale)] : []), '', t(ALBUMS_ONLY_ADDED)] }));
+      // 확인 창이 떠 있는 동안 카테고리가 늘었을 수 있어 다시 본다.
+      this.#store.transaction(() => this.#store.setText('names', JSON.stringify(next())));
+      this.#events.readNaming();
+      return t`이름을 바꿨습니다.`;
+    }),
     addCategory: ({ name }) => this.#events.addCategory(name),
     createPlan: ({ limit }) => this.#plans.propose(this.#paths.originalsDir, limit),
     requestApproval: ({ planId }) => {

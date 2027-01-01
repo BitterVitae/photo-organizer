@@ -19,20 +19,67 @@
 
 <sub>Screenshots use generated test photos.</sub>
 
+[Getting started](#getting-started) · [Using the app](#using-the-app) · [Organizing](#choosing-how-photos-are-organized) · [Schedules](#schedules) · [Safety](#safety) · [How it works](#how-grouping-works) · [Development](#development)
+
 </div>
 
 ## Features
 
-- **Groups by event.** It looks at places and the flow of each day, not just dates. Airport photos from the night before a flight join that trip, and lunch after an exhibition joins the exhibition.
+- **Groups by event, not just by date.** Airport photos from the night before a flight join that trip, and lunch after an exhibition joins the exhibition.
 - **One button.** `Sync new photos` reads, groups, creates albums, and saves to folders.
-- **Your way of organizing.** Choose from 10 ways to group photos and 4 folder structures, or build your own without code by setting the steps and conditions.
-- **Schedules.** Reading, grouping, syncing, and backups run by themselves at times you pick or on a cron expression.
-- **English and Korean.** The app follows your Mac's language, and album names do too.
-- **Your photos stay on your Mac.** It only uses the locations and scene labels that Photos has already made.
-- **Originals are never touched.** The photo library is read-only, and the app only ever adds albums to Photos.
-- **Mac app, web, and terminal** share the same features. Double-click a photo to see it large.
+- **Organized your way.** Pick from 10 ways to group photos and 4 folder structures, or build your own without code.
+- **Runs on a schedule.** Reading, grouping, syncing, and backups can run at times you choose.
+- **Private.** Photos never leave your Mac. The app uses only the locations and scene labels that Photos has already made.
+- **Safe for your originals.** The photo library is read-only, and the app only ever adds albums to Photos.
+- **English and Korean**, in the Mac app, on the web, and in the terminal.
 
-## How photos are organized
+## Getting started
+
+You need macOS, [Node.js](https://nodejs.org) 23.6 or later, and [pnpm](https://pnpm.io).
+
+```sh
+git clone https://github.com/BitterVitae/photo-organizer.git
+cd photo-organizer
+pnpm install
+pnpm install:mac      # installs into /Applications
+```
+
+### First sync
+
+1. Open **Photo Organizer** and allow access when macOS asks about your photos and controlling the Photos app.
+2. Choose how to organize in **Settings**. It is best to decide on the folder structure before the first sync, because albums already in Photos are never moved or deleted.
+3. Click **Sync new photos**. The app reads your library and groups it into events.
+4. Check what will be added and approve it. You are asked twice: once for albums in Photos, and once for folders on your Mac.
+
+After that, click the same button whenever you have new photos, or [set a schedule](#schedules).
+
+| Command | What it does |
+|---|---|
+| `pnpm install:mac` | Install, or update after `git pull`. Quit the app first. |
+| `pnpm install:mac --login-item` | Also start in the background at login |
+| `pnpm install:mac --dock` | Also keep the app in the Dock |
+| `pnpm install:mac --uninstall` | Remove the app. Your photos and database stay. |
+
+> [!TIP]
+> To sync without being asked each time, turn on `Skip confirmation when syncing` in **Settings** in the Mac app. It covers the button and schedules saved in the Mac app, and only when the sync just adds things. Removing anything from a folder still asks.
+
+## Using the app
+
+<img src="docs/images/albums.png" width="860" alt="Sidebar tree of Photos albums by year, category, trip, and day, next to the photos of one day">
+
+The lists in the sidebar start collapsed. Open one to see what is inside it.
+
+| List | What it shows |
+|---|---|
+| Events | Events by category, such as trips and hikes |
+| In the photos | Photos by what they show, such as food or nature |
+| Photos albums | Your albums in the same folders and order as in Photos |
+
+**Looking at photos.** Double-click a photo to see it large. Use ← and → to move, and Esc to close.
+
+**Checking events.** Open an event to rename it, change its category, or see why its photos were grouped. Select photos to split them off, move them to another event, or take them out. Only confirmed events go into albums. Events the app is sure about can be confirmed all at once.
+
+## Where photos go
 
 ```mermaid
 flowchart LR
@@ -51,109 +98,15 @@ Photos and the folders share one structure.
 │   ├── Trips abroad/04-11 Japan trip/    one album per day
 │   ├── Hikes/05-23 Mount Seorak hike/
 │   ├── Daily life/03/                    daily life, screenshots, received photos: by month
-│   └── Food/04/                          food, collected separately as well
+│   └── Food/04/                          the same food photos, by what they show
 └── Database/photo_organizer.db
 ```
 
 `Albums` holds clones, so it takes almost no extra space. Photos you delete from iCloud stay in `Originals`.
 
-## Getting started
-
-You need macOS, [Node.js](https://nodejs.org) 23.6 or later, and [pnpm](https://pnpm.io).
-
-```sh
-git clone https://github.com/BitterVitae/photo-organizer.git
-cd photo-organizer
-pnpm install
-pnpm install:mac      # installs into /Applications
-```
-
-Open the app and click **Sync new photos**. Allow access when macOS asks about your photos and controlling the Photos app.
-Use `pnpm install:mac --login-item` to start at login, and `pnpm install:mac --uninstall` to remove the app. Uninstalling keeps your photos and database.
-
-> [!TIP]
-> To sync without being asked each time, turn on `Skip confirmation when syncing` in **Settings** in the Mac app. It covers the button and schedules saved in the Mac app, and only when the sync just adds things. Removing anything from a folder still asks.
-
-### Schedules
-
-<img src="docs/images/schedules.png" width="860" alt="Schedules screen with reading, grouping, report, health check, and backup schedules">
-
-Add up to 20 schedules on the **Schedules** screen. Pick a preset, days and a time, or an interval. If you know cron, write the expression yourself and check the next five runs before saving.
-
-| Task | What it does |
-|---|---|
-| Read new photos | Reads dates, places, and duplicates |
-| Group into events | Groups what has been read, including trips of several days |
-| Read and group | Both of the above |
-| Sync albums and folders | Reads, groups, and updates Photos and your folders |
-| Resume approved copies | Finishes plans you already approved |
-| Status report | Tells you how many albums are next and how many events need review |
-| Health check, Back up database, Clean up temporary files | Upkeep. The latest 7 backups are kept. |
-
-To start quickly, add a set: **Normal** (reads every 5 minutes, groups at night), **Light**, or **First read** for very large libraries. Sets never include syncing, so add that yourself if you want it.
-
-- Schedules run while the Mac app is running, even with its window closed, and one at a time.
-- A scheduled sync asks first unless you have turned on `Skip confirmation when syncing`. Schedules saved from the web always ask.
-- If your Mac was asleep or the app was closed, a missed schedule runs once or is skipped, whichever you chose.
-- Syncs and copies wait while your Mac is on battery. You can change this in **Settings**.
-- Failed runs are retried, and every run is kept in the history for a year.
-
-<details>
-<summary><b>Cron expressions</b></summary>
-
-There are six fields: second, minute, hour, day of month, month, day of week.
-
-| Expression | When |
-|---|---|
-| `0 */5 * * * *` | Every 5 minutes |
-| `0 30 2 * * *` | Every day at 02:30 |
-| `0 0 21 * * MON-FRI` | Weekdays at 21:00 |
-| `0 0 4 L * *` | Last day of the month at 04:00 |
-| `0 30 3 ? * SUN#1` | First Sunday of the month at 03:30 |
-
-`*` `,` `-` `/` `?` `L` `W` `#` are supported. Times follow your Mac's time zone unless you choose another.
-
-</details>
-
-<details>
-<summary><b>Using the web and terminal</b></summary>
-
-Your terminal app needs permission to read the photo library.
-
-| Command | What it does |
-|---|---|
-| `pnpm web` | Open in the browser |
-| `pnpm desktop` | Run the Mac app without installing |
-| `pnpm cli sync` | Read new photos and update albums and folders |
-| `pnpm cli collect` | Read the library |
-| `pnpm cli analyze` | Group into events |
-| `pnpm cli albums` | Add confirmed events to Photos as albums |
-| `pnpm cli status` | Show status |
-| `pnpm cli plan [count]` | Make a folder sync plan |
-| `pnpm cli plans` | List plans |
-| `pnpm cli plan-approve <id>` | Review, approve, and run a plan |
-| `pnpm cli plan-run <id>` | Resume an interrupted plan |
-| `pnpm cli plan-cancel <id>` | Cancel a plan |
-
-| Environment variable | Default |
-|---|---|
-| `PHOTO_ORGANIZER_LIBRARY` | `~/Pictures/Photos Library.photoslibrary` |
-| `PHOTO_ORGANIZER_DATA_DIR` | `~/Pictures/PhotoOrganizer` |
-
-</details>
-
-## Safety
-
-| Principle | Meaning |
-|---|---|
-| Read-only | Only a temporary copy of the library database is opened. |
-| Approval | Albums and folders change only with your approval, or when you have turned on skipping confirmation and the sync only adds things. |
-| No overwriting | If a different file has the same name, it stops. |
-| Never read | People's names, text in photos, hidden photos, and the trash |
-
 ## Choosing how photos are organized
 
-<img src="docs/images/settings.png" width="860" alt="Settings screen with language, sync, and organizing options">
+<img src="docs/images/settings.png" width="860" alt="Settings screen with the ways to group photos">
 
 Choose both parts in **Settings**. Buttons and schedules follow your choice.
 
@@ -198,31 +151,104 @@ Press **Create your own** in Settings. There is no limit on the number of steps,
 
 You can also build the folder levels below each year. To change an option you made, open it as a copy, save it, and delete the old one. An option in use cannot be deleted.
 
-To write a method in TypeScript instead, see [How grouping works](#how-grouping-works-and-writing-your-own).
+To write a method in TypeScript instead, see [Writing a method in TypeScript](#writing-a-method-in-typescript).
 
 > [!WARNING]
 > If you change the folder structure after syncing, Photos gets new albums and the old ones stay. The app never deletes albums, so you would remove them in Photos yourself. It is best to decide before your first sync.
 
-## How grouping works, and writing your own
+### One photo, several albums
 
-There are two steps, and each one is a strategy you can swap.
+A food photo from a hike belongs in both places. The app looks at all photos from a day, puts each photo in one event album, and also in every **content album** that fits: food, documents, animals, people, nature, city, vehicles, and art. Photos are not copied.
 
-```mermaid
-flowchart LR
-  P[Photos<br/>time, place, scene] --> C["1. PhotoClassifier<br/>which photos form one event?"]
-  C --> U{Approve}
-  U --> L["2. AlbumLayout<br/>which album does it go in?"]
-  L --> A["2026 / Trips abroad / 04-11 Japan trip"]
-```
+- Nature, city, vehicles, people, and art often appear only in the background, so they count from three photos a day.
+- Choose which content gets albums in **Settings → Content albums**. All of them are on by default.
+- If a photo is off, open it large and click the content buttons below it. That photo changes right away. After two or more examples, Settings suggests scenes to include or leave out.
 
-| Strategy | Input → output | Default |
-|---|---|---|
-| `PhotoClassifier` | all photos → list of events | [`ruleClassifier`](backend/engine/src/analyze.ts) |
-| `AlbumLayout` | one photo and its event → album paths | [`yearCategoryLayout`](backend/store/src/layout.ts) |
+### Your own names and emoji
 
-The interfaces are in [`shared/api/src/strategy.ts`](shared/api/src/strategy.ts). Approval, storage, and protection of events you edited live outside the strategies, so they hold whichever one you use.
+<img src="docs/images/names.png" width="860" alt="Settings screen where each category has its own name with an emoji">
 
-### 1. Grouping into events
+In **Settings → Names**, rename any category or photo type. For example, show `Trips abroad` as `✈️ World trips`. **Add suggested emoji** decorates all of them at once.
+
+- Only the name changes. Grouping stays the same, and an empty name goes back to the default.
+- Names appear only in this app unless you turn on **Also use in Photos albums and folders**. Albums made before keep their old names, so the next sync creates new ones. The app asks first if that affects albums you already have.
+- A name that albums already use for something else is refused, so photos never get mixed.
+
+## Schedules
+
+<img src="docs/images/schedules.png" width="860" alt="Schedules screen with reading, grouping, report, health check, and backup schedules">
+
+Add up to 20 schedules on the **Schedules** screen. Pick a preset, days and a time, or an interval. If you know cron, write the expression yourself and check the next five runs before saving.
+
+| Task | What it does |
+|---|---|
+| Read new photos | Reads dates, places, and duplicates |
+| Group into events | Groups what has been read, including trips of several days |
+| Read and group | Both of the above |
+| Sync albums and folders | Reads, groups, and updates Photos and your folders |
+| Resume approved copies | Finishes plans you already approved |
+| Status report | Tells you how many albums are next and how many events need review |
+| Health check, Back up database, Clean up temporary files | Upkeep. The latest 7 backups are kept. |
+
+To start quickly, add a set: **Normal** (reads every 5 minutes, groups at night), **Light**, or **First read** for very large libraries. Sets never include syncing, so add that yourself if you want it.
+
+- Schedules run while the Mac app is running, even with its window closed, and one at a time.
+- A scheduled sync asks first unless you have turned on `Skip confirmation when syncing`. Schedules saved from the web always ask.
+- If your Mac was asleep or the app was closed, a missed schedule runs once or is skipped, whichever you chose.
+- Syncs and copies wait while your Mac is on battery. You can change this in **Settings**.
+- Failed runs are retried, and every run is kept in the history for a year.
+
+<details>
+<summary><b>Cron expressions</b></summary>
+
+There are six fields: second, minute, hour, day of month, month, day of week.
+
+| Expression | When |
+|---|---|
+| `0 */5 * * * *` | Every 5 minutes |
+| `0 30 2 * * *` | Every day at 02:30 |
+| `0 0 21 * * MON-FRI` | Weekdays at 21:00 |
+| `0 0 4 L * *` | Last day of the month at 04:00 |
+| `0 30 3 ? * SUN#1` | First Sunday of the month at 03:30 |
+
+`*` `,` `-` `/` `?` `L` `W` `#` are supported. Times follow your Mac's time zone unless you choose another.
+
+</details>
+
+## Safety
+
+| Principle | Meaning |
+|---|---|
+| Read-only | Only a temporary copy of the library database is opened. |
+| Approval | Albums and folders change only with your approval, or when you have turned on skipping confirmation and the sync only adds things. |
+| No overwriting | If a different file has the same name, it stops. |
+| Never read | People's names, text in photos, hidden photos, and the trash |
+
+## Web and terminal
+
+Your terminal app needs permission to read the photo library.
+
+| Command | What it does |
+|---|---|
+| `pnpm web` | Open in the browser |
+| `pnpm desktop` | Run the Mac app without installing |
+| `pnpm cli sync` | Read new photos and update albums and folders |
+| `pnpm cli collect` | Read the library |
+| `pnpm cli analyze` | Group into events |
+| `pnpm cli albums` | Add confirmed events to Photos as albums |
+| `pnpm cli status` | Show status |
+| `pnpm cli plan [count]` | Make a folder sync plan |
+| `pnpm cli plans` | List plans |
+| `pnpm cli plan-approve <id>` | Review, approve, and run a plan |
+| `pnpm cli plan-run <id>` | Resume an interrupted plan |
+| `pnpm cli plan-cancel <id>` | Cancel a plan |
+
+| Environment variable | Default |
+|---|---|
+| `PHOTO_ORGANIZER_LIBRARY` | `~/Pictures/Photos Library.photoslibrary` |
+| `PHOTO_ORGANIZER_DATA_DIR` | `~/Pictures/PhotoOrganizer` |
+
+## How grouping works
 
 The default, `Trips and activities`, is not an AI model. It is a set of **rules over time, place, and the scene labels from Photos**. The same photos always give the same result, and every photo keeps the reason it was placed.
 
@@ -258,7 +284,7 @@ flowchart TD
 | Apr 12, food, no location | Trip to Japan | Photos before and after are in Tokyo (step 2) |
 | Apr 14, midday, near home | Daily life | Back in the home area (step 7) |
 
-#### Confidence
+### Confidence
 
 Each event gets a score from 0 to 100%, a weighted average of the items below. Items that do not apply are left out.
 
@@ -274,15 +300,34 @@ Events at 90% or more with no warnings can be confirmed all at once. Day trips a
 
 All times, distances, and weights are in [`analysis.ts`](shared/foundation/src/analysis.ts). The reasoning is in [decision 0004](docs/decisions/0004-day-first-classification.md), written in Korean.
 
-#### Writing your own
+## Writing a method in TypeScript
+
+Most setups do not need this: you can already [create your own without code](#creating-your-own-without-code). Write a strategy when you need logic the editor cannot express. There are two steps, and each one is a strategy you can swap.
+
+```mermaid
+flowchart LR
+  P[Photos<br/>time, place, scene] --> C["1. PhotoClassifier<br/>which photos form one event?"]
+  C --> U{Approve}
+  U --> L["2. AlbumLayout<br/>which album does it go in?"]
+  L --> A["2026 / Trips abroad / 04-11 Japan trip"]
+```
+
+| Strategy | Input → output | Default |
+|---|---|---|
+| `PhotoClassifier` | all photos → list of events | [`ruleClassifier`](backend/engine/src/analyze.ts) |
+| `AlbumLayout` | one photo and its event → album paths | [`yearCategoryLayout`](backend/store/src/layout.ts) |
+
+The interfaces are in [`shared/api/src/strategy.ts`](shared/api/src/strategy.ts). Approval, storage, and protection of events you edited live outside the strategies, so they hold whichever one you use.
+
+<details>
+<summary><b>Write a PhotoClassifier: which photos form one event</b></summary>
 
 | Member | Purpose |
 |---|---|
 | `version` | Rule name stored with results. Change it whenever results would change. |
 | `group(photos)` | Takes all photos and returns events. |
-| `themeOf(photo)` | Decides what one photo shows (food, animals, scenery…). |
 
-Each photo has its local time `local`, position `lat` `lon` `altitude`, area `country` `province` `places`, scene `labels`, `isScreenshot`, and `sourceApp`. **The image itself is not passed in.**
+Each photo has its local time `local`, position `lat` `lon` `altitude`, area `country` `province` `places`, scene `labels`, everything it shows in `contents`, `isScreenshot`, and `sourceApp`. **The image itself is not passed in.**
 
 **Extend the default rules:** add the length to trip names, as in `Japan trip (2 nights)`.
 
@@ -303,7 +348,6 @@ export const withNights: PhotoClassifier = {
 ```ts
 export const byYear: PhotoClassifier = {
   version: 'by-year-1',
-  themeOf: ruleClassifier.themeOf,
   group: (photos) => [...Map.groupBy(photos, (p) => p.local?.slice(0, 4) ?? null)].map(([year, list]) => ({
     title: year ?? 'Undated photos', category: year ? 'DAILY' : 'UNKNOWN',
     startDate: year && `${year}-01-01`, endDate: year && `${year}-12-31`, place: null,
@@ -317,7 +361,10 @@ export const byYear: PhotoClassifier = {
 - `category` must be an existing category code. The built-in ones are `CATEGORIES` in `analysis.ts`.
 - Events you have confirmed change only if you choose to regroup them.
 
-### 2. Choosing the folder structure
+</details>
+
+<details>
+<summary><b>Write an AlbumLayout: which album a photo goes in</b></summary>
 
 The default is `year / category / album`.
 
@@ -326,7 +373,7 @@ The default is `year / category / album`.
 | One-day event | date and title | `2026/Hikes/05-23 Mount Seorak hike` |
 | Multi-day event | one per day | `2026/Trips abroad/04-11 Japan trip`<br>`2026/Trips abroad/04-12 Japan trip` |
 | Daily life, screenshots, received | month | `2026/Daily life/03` |
-| Food | also in a monthly album | `2026/Food/04` |
+| Food and other content you chose | also in a monthly album for each | `2026/Food/04` |
 
 To change it, implement `albumsFor`. It receives these values for each photo.
 
@@ -337,7 +384,7 @@ To change it, implement `albumsFor`. It receives these values for each photo.
 | `startDate`, `endDate` | first and last day of the event | `2026-04-11`, `2026-04-13` |
 | `photoDate` | day this photo was taken | `2026-04-12` |
 | `collective` | whether the event collects many things, like daily life | `false` |
-| `theme` | what the photo shows | `FOOD` |
+| `themes` | content albums this photo also belongs in | `['FOOD', 'NATURE']` |
 
 Return each path **from the outermost folder to the album name**. These are the results for the example photo above.
 
@@ -367,6 +414,8 @@ export const withAll: AlbumLayout = {
 - Only compute. Do not use files, the database, or the network.
 
 Characters that folder names cannot contain, such as `/`, are replaced for you.
+
+</details>
 
 ### Applying it
 
@@ -408,20 +457,71 @@ pnpm icons                                  # rebuild the icons
 
 [English](#photo-organizer) · **한국어**
 
-**iCloud 사진을 여행·등산·전시 같은 사건으로 묶어, 사진 앱 앨범과 내 Mac 폴더로 정리합니다.** 화면은 [위](#photo-organizer)에 있습니다.
+**iCloud 사진을 여행·등산·전시 같은 사건으로 묶어, 사진 앱 앨범과 내 Mac 폴더로 정리합니다.**
+
+[시작하기](#시작하기) · [앱 사용하기](#앱-사용하기) · [정리 방식](#정리-방식-고르기) · [예약](#예약) · [안전 원칙](#안전-원칙) · [묶는 원리](#묶는-원리) · [개발](#개발)
+
+<img src="docs/images/ko/events.png" width="860" alt="일본 여행, 부산 여행, 등산, 전시, 일상으로 묶인 사건 화면">
+
+<sub>화면의 사진은 시험용으로 만든 것입니다.</sub>
 
 ## 특징
 
-- **사건으로 묶습니다.** 날짜만 보지 않고 장소와 하루의 흐름을 함께 봅니다. 출국 전날의 공항 사진은 그 여행에, 전시를 보고 먹은 점심은 그 전시에 들어갑니다.
-- **버튼 하나로 끝납니다.** `새 사진 동기화` 가 읽기, 분류, 앨범 만들기, 폴더 저장을 이어서 합니다.
-- **정리 방식을 고릅니다.** 사진을 묶는 방법 10가지와 폴더 구성 4가지가 있고, 순서와 조건을 정해 코드 없이 직접 만들 수도 있습니다.
-- **예약할 수 있습니다.** 읽기, 묶기, 동기화, 백업을 고른 시각이나 Cron 식에 맞춰 알아서 합니다.
-- **한국어와 영어로 씁니다.** Mac 의 언어를 따르고 앨범 이름도 그 언어로 만듭니다.
+- **날짜가 아니라 사건으로 묶습니다.** 출국 전날의 공항 사진은 그 여행에, 전시를 보고 먹은 점심은 그 전시에 들어갑니다.
+- **버튼 하나로 끝납니다.** `새 사진 동기화` 가 읽기, 묶기, 앨범 만들기, 폴더 저장을 이어서 합니다.
+- **원하는 방식으로 정리합니다.** 사진 묶기 10가지와 폴더 구성 4가지에서 고르거나, 코드 없이 직접 만듭니다.
+- **예약할 수 있습니다.** 읽기, 묶기, 동기화, 백업을 정한 시각에 알아서 합니다.
 - **사진은 밖으로 나가지 않습니다.** 사진 앱이 Mac 에 만들어 둔 위치와 장면 정보만 씁니다.
 - **원본을 건드리지 않습니다.** 사진 보관함은 읽기만 하고, 사진 앱에는 앨범을 더하기만 합니다.
-- **Mac 앱, 웹, 터미널**이 같은 기능을 씁니다. 사진을 더블클릭하면 크게 봅니다.
+- **한국어와 영어로**, Mac 앱과 웹, 터미널에서 씁니다.
 
-## 어떻게 정리되나
+## 시작하기
+
+macOS, [Node.js](https://nodejs.org) 23.6 이상, [pnpm](https://pnpm.io) 이 필요합니다.
+
+```sh
+git clone https://github.com/BitterVitae/photo-organizer.git
+cd photo-organizer
+pnpm install
+pnpm install:mac      # 응용 프로그램 폴더에 설치
+```
+
+### 처음 동기화하기
+
+1. **Photo Organizer** 를 열고, macOS 가 사진 접근과 사진 앱 제어 권한을 물으면 허용합니다.
+2. **환경설정**에서 정리 방식을 고릅니다. 이미 만든 앨범은 옮기거나 지우지 않으므로 폴더 구성은 처음에 정하는 것이 좋습니다.
+3. **새 사진 동기화**를 누릅니다. 보관함을 읽고 사건으로 묶습니다.
+4. 무엇을 더하는지 확인하고 승인합니다. 사진 앱 앨범과 Mac 폴더를 한 번씩, 두 번 묻습니다.
+
+그다음부터는 새 사진이 생겼을 때 같은 버튼을 누르거나 [예약](#예약)해 두면 됩니다.
+
+| 명령 | 하는 일 |
+|---|---|
+| `pnpm install:mac` | 설치. `git pull` 뒤에 실행하면 업데이트. 앱을 먼저 끝내야 함 |
+| `pnpm install:mac --login-item` | 로그인할 때 창 없이 시작하게 함께 등록 |
+| `pnpm install:mac --dock` | Dock 에 늘 보이게 함께 고정 |
+| `pnpm install:mac --uninstall` | 앱 지우기. 사진과 DB 는 남음 |
+
+> [!TIP]
+> 매번 확인하기 번거로우면 Mac 앱의 **환경설정**에서 `동기화할 때 확인 창 생략` 을 켜세요. 버튼과 Mac 앱에서 저장한 예약에 적용되고, 더하기만 할 때만 생략합니다. 폴더에서 빼는 작업은 계속 확인합니다.
+
+## 앱 사용하기
+
+<img src="docs/images/ko/albums.png" width="860" alt="왼쪽에 연도, 카테고리, 여행, 날짜로 이어지는 앨범 트리가 있고 오른쪽에 하루의 사진이 있는 화면">
+
+왼쪽 목록은 접힌 채 시작합니다. 펼치면 안에 든 것이 트리로 나옵니다.
+
+| 목록 | 보여 주는 것 |
+|---|---|
+| 사건 | 여행, 등산 같은 카테고리별 사건 |
+| 사진 내용 | 음식, 자연풍경처럼 사진에 담긴 것 |
+| 사진 앱 앨범 | 사진 앱과 같은 폴더와 순서의 앨범 |
+
+**사진 보기.** 사진을 더블클릭하면 크게 보입니다. ← 와 → 로 넘기고 Esc 로 닫습니다.
+
+**사건 확인하기.** 사건을 열면 이름과 카테고리를 고치고, 왜 그렇게 묶었는지 볼 수 있습니다. 사진을 골라 새 사건으로 나누거나, 다른 사건으로 옮기거나, 뺄 수 있습니다. 확정한 사건만 앨범에 들어갑니다. 확실한 사건은 한꺼번에 확정할 수 있습니다.
+
+## 사진이 저장되는 곳
 
 ```mermaid
 flowchart LR
@@ -438,107 +538,17 @@ flowchart LR
 ├── Originals/2026/04/…              원본. 사진마다 한 벌
 ├── Albums/2026/
 │   ├── 해외여행/04-11 일본 여행/     여러 날이면 날짜마다
-│   ├── 등산/05-04 강원도 등산/
+│   ├── 등산/05-23 설악산 등산/
 │   ├── 일상/03월/                   일상·캡처·받은 사진은 월별
-│   └── 맛집·음식/04월/              음식은 따로도 모음
+│   └── 맛집·음식/04월/              같은 음식 사진을 내용별로도 모음
 └── Database/photo_organizer.db
 ```
 
 `Albums` 는 복제본이라 용량을 거의 쓰지 않습니다. iCloud 에서 지운 사진도 `Originals` 에는 남습니다.
 
-## 시작하기
-
-macOS, [Node.js](https://nodejs.org) 23.6 이상, [pnpm](https://pnpm.io) 이 필요합니다.
-
-```sh
-git clone https://github.com/BitterVitae/photo-organizer.git
-cd photo-organizer
-pnpm install
-pnpm install:mac      # 응용 프로그램 폴더에 설치
-```
-
-앱을 열고 **새 사진 동기화**를 누르세요. macOS 가 사진 접근과 사진 앱 제어 권한을 물으면 허용해야 합니다.
-로그인할 때 자동으로 시작하려면 `pnpm install:mac --login-item`, 지우려면 `pnpm install:mac --uninstall` 을 실행합니다. 지워도 사진과 DB 는 남습니다.
-
-> [!TIP]
-> 매번 확인하기 번거로우면 Mac 앱의 **환경설정**에서 `동기화할 때 확인 창 생략` 을 켜세요. 버튼과 Mac 앱에서 저장한 예약에 적용되고, 더하기만 할 때만 생략합니다. 폴더에서 빼는 작업은 계속 확인합니다.
-
-### 예약
-
-**예약** 화면에서 20개까지 만들 수 있습니다. 프리셋, 요일과 시각, 간격 가운데 고르면 됩니다. Cron 을 안다면 식을 직접 쓰고, 저장하기 전에 다음 실행 다섯 번을 확인할 수 있습니다.
-
-| 작업 | 하는 일 |
-|---|---|
-| 새 사진 읽기 | 날짜, 장소, 중복 여부를 읽음 |
-| 사건으로 묶기 | 읽어 둔 사진을 여러 날 여행까지 묶음 |
-| 읽고 묶기 | 위의 둘을 이어서 함 |
-| 앨범과 폴더까지 동기화 | 읽고 묶은 뒤 사진 앱과 폴더까지 맞춤 |
-| 승인한 계획 이어서 복사 | 이미 승인한 계획을 마저 끝냄 |
-| 정리 현황 알림 | 다음에 만들 앨범과 확인할 사건의 수를 알림 |
-| 상태 점검, DB 백업, 임시 파일 정리 | 관리 작업. 백업은 최근 7개를 남김 |
-
-빨리 시작하려면 예약 묶음을 더하세요. **일반**(5분마다 읽고 밤에 묶기), **저부하**, 사진이 아주 많을 때의 **처음 읽기**가 있습니다. 묶음에는 동기화가 없으니 원하면 직접 더합니다.
-
-- Mac 앱이 켜져 있는 동안 한 번에 하나씩 실행합니다. 창은 닫아도 됩니다.
-- 예약한 동기화는 `동기화할 때 확인 창 생략` 을 켜지 않았으면 먼저 묻습니다. 웹에서 저장한 예약은 늘 묻습니다.
-- 잠자기 중이거나 앱이 꺼져 있어 놓친 예약은 한 번만 실행하거나 건너뜁니다. 예약마다 고릅니다.
-- 배터리로 쓰는 동안에는 동기화와 복사를 미룹니다. **환경설정**에서 바꿀 수 있습니다.
-- 실패하면 다시 시도하고, 실행 기록은 1년 동안 남습니다.
-
-<details>
-<summary><b>Cron 식</b></summary>
-
-초, 분, 시, 일, 월, 요일의 여섯 칸입니다.
-
-| 식 | 실행할 때 |
-|---|---|
-| `0 */5 * * * *` | 5분마다 |
-| `0 30 2 * * *` | 매일 02:30 |
-| `0 0 21 * * MON-FRI` | 평일 21:00 |
-| `0 0 4 L * *` | 매월 마지막 날 04:00 |
-| `0 30 3 ? * SUN#1` | 매월 첫째 일요일 03:30 |
-
-`*` `,` `-` `/` `?` `L` `W` `#` 을 쓸 수 있습니다. 따로 고르지 않으면 Mac 의 시간대를 따릅니다.
-
-</details>
-
-<details>
-<summary><b>웹과 터미널로 쓰기</b></summary>
-
-터미널에서 쓰려면 터미널 앱에 사진 보관함 읽기 권한이 있어야 합니다.
-
-| 명령 | 하는 일 |
-|---|---|
-| `pnpm web` | 브라우저에서 열기 |
-| `pnpm desktop` | 설치하지 않고 Mac 앱 실행 |
-| `pnpm cli sync` | 새 사진을 읽어 앨범과 폴더까지 한 번에 |
-| `pnpm cli collect` | 보관함 읽기 |
-| `pnpm cli analyze` | 사건으로 묶기 |
-| `pnpm cli albums` | 확정한 사건을 사진 앱 앨범으로 더하기 |
-| `pnpm cli status` | 현황 |
-| `pnpm cli plan [개수]` | 폴더 동기화 계획 만들기 |
-| `pnpm cli plans` | 계획 목록 |
-| `pnpm cli plan-approve <번호>` | 내용을 확인하고 승인해 실행 |
-| `pnpm cli plan-run <번호>` | 중단된 계획 이어서 실행 |
-| `pnpm cli plan-cancel <번호>` | 계획 취소 |
-
-| 환경 변수 | 기본값 |
-|---|---|
-| `PHOTO_ORGANIZER_LIBRARY` | `~/Pictures/Photos Library.photoslibrary` |
-| `PHOTO_ORGANIZER_DATA_DIR` | `~/Pictures/PhotoOrganizer` |
-
-</details>
-
-## 안전 원칙
-
-| 원칙 | 내용 |
-|---|---|
-| 읽기 전용 | 보관함 DB 는 임시 복사본만 엽니다. |
-| 승인 | 앨범과 폴더는 사람이 승인해야 바뀝니다. 확인 창 생략을 직접 켰다면 더하기만 할 때는 묻지 않습니다. |
-| 덮어쓰지 않음 | 같은 이름의 다른 파일이 있으면 멈춥니다. |
-| 읽지 않는 정보 | 인물 이름, 사진 속 글자, 가려진 사진, 휴지통 |
-
 ## 정리 방식 고르기
+
+<img src="docs/images/ko/settings.png" width="860" alt="사진 묶기 방법을 고르는 환경설정 화면">
 
 **환경설정**에서 두 가지를 고릅니다. 버튼과 예약이 모두 고른 방식을 따릅니다.
 
@@ -583,31 +593,104 @@ pnpm install:mac      # 응용 프로그램 폴더에 설치
 
 연도 아래의 폴더 단계도 직접 정할 수 있습니다. 만든 방식을 고치려면 복사해서 새로 저장하고 이전 것을 지웁니다. 쓰고 있는 방식은 지울 수 없습니다.
 
-TypeScript 로 만들려면 [묶는 원리와 직접 만들기](#묶는-원리와-직접-만들기)를 보세요.
+TypeScript 로 만들려면 [TypeScript 로 만들기](#typescript-로-만들기)를 보세요.
 
 > [!WARNING]
 > 이미 동기화한 뒤에 폴더 구성을 바꾸면 사진 앱에 앨범이 새로 생기고 이전 앨범은 그대로 남습니다. 앱은 앨범을 지우지 않으므로 사진 앱에서 직접 지워야 합니다. 처음 동기화하기 전에 정하는 것이 좋습니다.
 
-## 묶는 원리와 직접 만들기
+### 사진 한 장을 여러 앨범에
 
-정리는 두 단계이고, 단계마다 전략을 바꿔 끼울 수 있습니다.
+등산 가서 찍은 음식 사진은 등산이면서 음식입니다. 하루의 사진을 모두 보고, 사진마다 사건 앨범 하나와 맞는 **내용별 앨범**에 모두 넣습니다. 내용은 음식, 문서, 동물, 인물, 자연, 도시, 차량, 그림입니다. 사진은 복사하지 않습니다.
 
-```mermaid
-flowchart LR
-  P[사진<br/>시각·위치·장면] --> C["① PhotoClassifier<br/>무엇을 한 사건으로 묶을까"]
-  C --> U{승인}
-  U --> L["② AlbumLayout<br/>어느 앨범에 둘까"]
-  L --> A["2026 / 해외여행 / 04-11 일본 여행"]
-```
+- 자연, 도시, 차량, 인물, 그림은 배경에 찍히기 쉬워 하루에 3장부터 넣습니다.
+- 어떤 내용을 앨범으로 만들지는 **환경설정 → 내용별 앨범**에서 고릅니다. 처음에는 모두 켜져 있습니다.
+- 맞지 않는 사진은 크게 열고 아래의 내용 버튼을 누릅니다. 그 사진은 바로 바뀝니다. 예시가 2장 이상 모이면 포함하거나 뺄 장면을 환경설정에서 권합니다.
 
-| 전략 | 입력 → 출력 | 기본 구현 |
-|---|---|---|
-| `PhotoClassifier` | 사진 전체 → 사건 목록 | [`ruleClassifier`](backend/engine/src/analyze.ts) |
-| `AlbumLayout` | 사진 한 장과 그 사건 → 앨범 경로 | [`yearCategoryLayout`](backend/store/src/layout.ts) |
+### 이름과 이모지 꾸미기
 
-인터페이스는 [`shared/api/src/strategy.ts`](shared/api/src/strategy.ts)에 있습니다. 승인, 저장, 사용자가 고친 사건 보호는 전략 밖에 있어서 어떤 전략을 써도 똑같이 지켜집니다.
+<img src="docs/images/ko/names.png" width="860" alt="카테고리마다 이모지를 붙인 이름을 정하는 환경설정 화면">
 
-### ① 사건으로 묶기
+**환경설정 → 이름 꾸미기**에서 카테고리와 사진 내용의 이름을 바꿉니다. 예를 들어 `해외여행` 을 `✈️ 세계여행` 으로 보이게 할 수 있습니다. **추천 이모지 붙이기**를 누르면 한 번에 꾸며집니다.
+
+- 이름만 바뀌고 분류는 그대로입니다. 비우면 기본 이름으로 돌아갑니다.
+- **사진 앱 앨범과 폴더 이름에도 쓰기**를 켜지 않으면 이 앱에서만 보입니다. 전에 만든 앨범의 이름은 바뀌지 않으므로, 켜면 다음 동기화 때 새 앨범이 생깁니다. 이미 만든 앨범이 달라질 때는 먼저 묻습니다.
+- 다른 항목의 앨범이 이미 쓰는 이름은 받지 않아 사진이 섞이지 않습니다.
+
+## 예약
+
+<img src="docs/images/ko/schedules.png" width="860" alt="읽기, 묶기, 현황 알림, 점검, 백업이 등록된 예약 화면">
+
+**예약** 화면에서 20개까지 만들 수 있습니다. 프리셋, 요일과 시각, 간격 가운데 고르면 됩니다. Cron 을 안다면 식을 직접 쓰고, 저장하기 전에 다음 실행 다섯 번을 확인할 수 있습니다.
+
+| 작업 | 하는 일 |
+|---|---|
+| 새 사진 읽기 | 날짜, 장소, 중복 여부를 읽음 |
+| 사건으로 묶기 | 읽어 둔 사진을 여러 날 여행까지 묶음 |
+| 읽고 묶기 | 위의 둘을 이어서 함 |
+| 앨범과 폴더까지 동기화 | 읽고 묶은 뒤 사진 앱과 폴더까지 맞춤 |
+| 승인한 계획 이어서 복사 | 이미 승인한 계획을 마저 끝냄 |
+| 정리 현황 알림 | 다음에 만들 앨범과 확인할 사건의 수를 알림 |
+| 상태 점검, DB 백업, 임시 파일 정리 | 관리 작업. 백업은 최근 7개를 남김 |
+
+빨리 시작하려면 예약 묶음을 더하세요. **일반**(5분마다 읽고 밤에 묶기), **저부하**, 사진이 아주 많을 때의 **처음 읽기**가 있습니다. 묶음에는 동기화가 없으니 원하면 직접 더합니다.
+
+- Mac 앱이 켜져 있는 동안 한 번에 하나씩 실행합니다. 창은 닫아도 됩니다.
+- 예약한 동기화는 `동기화할 때 확인 창 생략` 을 켜지 않았으면 먼저 묻습니다. 웹에서 저장한 예약은 늘 묻습니다.
+- 잠자기 중이거나 앱이 꺼져 있어 놓친 예약은 한 번만 실행하거나 건너뜁니다. 예약마다 고릅니다.
+- 배터리로 쓰는 동안에는 동기화와 복사를 미룹니다. **환경설정**에서 바꿀 수 있습니다.
+- 실패하면 다시 시도하고, 실행 기록은 1년 동안 남습니다.
+
+<details>
+<summary><b>Cron 식</b></summary>
+
+초, 분, 시, 일, 월, 요일의 여섯 칸입니다.
+
+| 식 | 실행할 때 |
+|---|---|
+| `0 */5 * * * *` | 5분마다 |
+| `0 30 2 * * *` | 매일 02:30 |
+| `0 0 21 * * MON-FRI` | 평일 21:00 |
+| `0 0 4 L * *` | 매월 마지막 날 04:00 |
+| `0 30 3 ? * SUN#1` | 매월 첫째 일요일 03:30 |
+
+`*` `,` `-` `/` `?` `L` `W` `#` 을 쓸 수 있습니다. 따로 고르지 않으면 Mac 의 시간대를 따릅니다.
+
+</details>
+
+## 안전 원칙
+
+| 원칙 | 내용 |
+|---|---|
+| 읽기 전용 | 보관함 DB 는 임시 복사본만 엽니다. |
+| 승인 | 앨범과 폴더는 사람이 승인해야 바뀝니다. 확인 창 생략을 직접 켰다면 더하기만 할 때는 묻지 않습니다. |
+| 덮어쓰지 않음 | 같은 이름의 다른 파일이 있으면 멈춥니다. |
+| 읽지 않는 정보 | 인물 이름, 사진 속 글자, 가려진 사진, 휴지통 |
+
+## 웹과 터미널
+
+터미널에서 쓰려면 터미널 앱에 사진 보관함 읽기 권한이 있어야 합니다.
+
+| 명령 | 하는 일 |
+|---|---|
+| `pnpm web` | 브라우저에서 열기 |
+| `pnpm desktop` | 설치하지 않고 Mac 앱 실행 |
+| `pnpm cli sync` | 새 사진을 읽어 앨범과 폴더까지 한 번에 |
+| `pnpm cli collect` | 보관함 읽기 |
+| `pnpm cli analyze` | 사건으로 묶기 |
+| `pnpm cli albums` | 확정한 사건을 사진 앱 앨범으로 더하기 |
+| `pnpm cli status` | 현황 |
+| `pnpm cli plan [개수]` | 폴더 동기화 계획 만들기 |
+| `pnpm cli plans` | 계획 목록 |
+| `pnpm cli plan-approve <번호>` | 내용을 확인하고 승인해 실행 |
+| `pnpm cli plan-run <번호>` | 중단된 계획 이어서 실행 |
+| `pnpm cli plan-cancel <번호>` | 계획 취소 |
+
+| 환경 변수 | 기본값 |
+|---|---|
+| `PHOTO_ORGANIZER_LIBRARY` | `~/Pictures/Photos Library.photoslibrary` |
+| `PHOTO_ORGANIZER_DATA_DIR` | `~/Pictures/PhotoOrganizer` |
+
+## 묶는 원리
 
 기본인 `활동까지 나누기` 는 AI 모델이 아니라 **시각, 위치, 사진 앱의 장면 정보를 보는 규칙**입니다. 같은 사진이면 결과가 늘 같고, 왜 그렇게 묶었는지 사진마다 이유가 남습니다.
 
@@ -643,7 +726,7 @@ flowchart TD
 | 4월 12일, 위치 없는 음식 사진 | 일본 여행 | 앞뒤 사진이 도쿄(2단계) |
 | 4월 14일 낮, 집 근처 | 일상 | 돌아온 뒤 생활권(7단계) |
 
-#### 신뢰도
+### 신뢰도
 
 사건마다 아래 항목을 가중 평균해 0~100% 로 매깁니다. 해당 없는 항목은 빼고 계산합니다.
 
@@ -659,7 +742,27 @@ flowchart TD
 
 시간, 거리, 가중치는 모두 [`analysis.ts`](shared/foundation/src/analysis.ts)에 있습니다. 규칙을 정한 이유는 [결정 0004](docs/decisions/0004-day-first-classification.md)에 있습니다.
 
-#### 직접 만들기
+## TypeScript 로 만들기
+
+대부분은 [코드 없이 직접 만들기](#코드-없이-직접-만들기)로 충분합니다. 편집 화면으로 나타낼 수 없는 판단이 필요할 때 씁니다. 정리는 두 단계이고, 단계마다 전략을 바꿔 끼울 수 있습니다.
+
+```mermaid
+flowchart LR
+  P[사진<br/>시각·위치·장면] --> C["① PhotoClassifier<br/>무엇을 한 사건으로 묶을까"]
+  C --> U{승인}
+  U --> L["② AlbumLayout<br/>어느 앨범에 둘까"]
+  L --> A["2026 / 해외여행 / 04-11 일본 여행"]
+```
+
+| 전략 | 입력 → 출력 | 기본 구현 |
+|---|---|---|
+| `PhotoClassifier` | 사진 전체 → 사건 목록 | [`ruleClassifier`](backend/engine/src/analyze.ts) |
+| `AlbumLayout` | 사진 한 장과 그 사건 → 앨범 경로 | [`yearCategoryLayout`](backend/store/src/layout.ts) |
+
+인터페이스는 [`shared/api/src/strategy.ts`](shared/api/src/strategy.ts)에 있습니다. 승인, 저장, 사용자가 고친 사건 보호는 전략 밖에 있어서 어떤 전략을 써도 똑같이 지켜집니다.
+
+<details>
+<summary><b>PhotoClassifier 만들기: 무엇을 한 사건으로 묶을까</b></summary>
 
 `PhotoClassifier` 는 세 가지로 이루어집니다.
 
@@ -667,9 +770,8 @@ flowchart TD
 |---|---|
 | `version` | 결과에 남는 규칙 이름. 결과가 달라지게 고치면 바꿉니다. |
 | `group(photos)` | 사진 전체를 받아 사건 목록을 돌려줍니다. |
-| `themeOf(photo)` | 사진 한 장의 내용(음식, 동물, 풍경…)을 정합니다. |
 
-사진마다 받는 값은 촬영 시각 `local`, 위치 `lat` `lon` `altitude`, 지역 `country` `province` `places`, 장면 `labels`, 그리고 `isScreenshot`, `sourceApp` 입니다. **사진 파일 자체는 받지 않습니다.**
+사진마다 받는 값은 촬영 시각 `local`, 위치 `lat` `lon` `altitude`, 지역 `country` `province` `places`, 장면 `labels`, 담긴 내용 전부 `contents`, 그리고 `isScreenshot`, `sourceApp` 입니다. **사진 파일 자체는 받지 않습니다.**
 
 **기본 규칙에 덧붙이기:** 여행 이름에 기간을 넣습니다. `일본 여행 (2박 3일)`
 
@@ -690,7 +792,6 @@ export const withNights: PhotoClassifier = {
 ```ts
 export const byYear: PhotoClassifier = {
   version: 'by-year-1',
-  themeOf: ruleClassifier.themeOf,
   group: (photos) => [...Map.groupBy(photos, (p) => p.local?.slice(0, 4) ?? null)].map(([year, list]) => ({
     title: year ?? '날짜를 알 수 없는 사진', category: year ? 'DAILY' : 'UNKNOWN',
     startDate: year && `${year}-01-01`, endDate: year && `${year}-12-31`, place: null,
@@ -704,16 +805,19 @@ export const byYear: PhotoClassifier = {
 - `category` 는 이미 있는 카테고리 코드여야 합니다. 기본 코드는 `analysis.ts` 의 `CATEGORIES` 에 있습니다.
 - 이미 확정한 사건은 다시 묶기를 골랐을 때만 바뀝니다.
 
-### ② 폴더 구조 잡기
+</details>
+
+<details>
+<summary><b>AlbumLayout 만들기: 어느 앨범에 둘까</b></summary>
 
 기본 구조는 `연도 / 카테고리 / 앨범` 입니다.
 
 | 사진 | 앨범 이름 | 예 |
 |---|---|---|
-| 하루짜리 사건 | 날짜와 이름 | `2026/등산/05-04 강원도 등산` |
+| 하루짜리 사건 | 날짜와 이름 | `2026/등산/05-23 설악산 등산` |
 | 여러 날 사건 | 찍은 날짜마다 하나씩 | `2026/해외여행/04-11 일본 여행`<br>`2026/해외여행/04-12 일본 여행` |
 | 일상, 캡처, 받은 사진 | 월 | `2026/일상/03월` |
-| 음식 사진 | 위 앨범에 더해 월별로 한 번 더 | `2026/맛집·음식/04월` |
+| 음식처럼 고른 내용의 사진 | 위 앨범에 더해 내용마다 월별로 한 번 더 | `2026/맛집·음식/04월` |
 
 구조를 바꾸려면 `albumsFor` 하나만 구현합니다. 사진마다 아래 값을 받습니다.
 
@@ -724,7 +828,7 @@ export const byYear: PhotoClassifier = {
 | `startDate`, `endDate` | 사건의 시작일과 종료일 | `2026-04-11`, `2026-04-13` |
 | `photoDate` | 이 사진을 찍은 날 | `2026-04-12` |
 | `collective` | 일상처럼 여러 일을 모은 사건인지 | `false` |
-| `theme` | 사진 내용 | `FOOD` |
+| `themes` | 함께 넣을 내용별 앨범 | `['FOOD', 'NATURE']` |
 
 돌려주는 값은 **바깥 폴더부터 앨범 이름까지**의 목록입니다. 위의 예로 든 사진에 적용하면 이렇게 됩니다.
 
@@ -756,6 +860,8 @@ export const withAll: AlbumLayout = {
 - 계산만 합니다. 파일, DB, 네트워크는 쓰지 않습니다.
 
 `/` 처럼 폴더 이름에 쓸 수 없는 글자는 자동으로 바뀝니다.
+
+</details>
 
 ### 적용하기
 

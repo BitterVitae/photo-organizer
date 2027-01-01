@@ -82,15 +82,24 @@ export const THEMES = {
 } as const;
 export type Theme = keyof typeof THEMES;
 
-/** 사건 앨범과 별도로 월별 앨범을 함께 만들 사진 내용 */
-export const THEME_ALBUMS: readonly Theme[] = ['FOOD'];
+/** 정할 수 있는 사진 내용. 기타는 아무것도 맞지 않는다는 뜻이라 뺀다. */
+export type Content = Exclude<Theme, 'OTHER'>;
+export const CONTENTS = (Object.keys(THEMES) as Theme[]).filter((x) => x !== 'OTHER');
+/** 사건 앨범과 함께 내용별 앨범도 만드는 기본값(결정 0012) */
+export const THEME_ALBUMS: readonly Content[] = CONTENTS;
+/**
+ * 배경에 우연히 찍히기 쉬운 내용은 그날 dayMin 장은 찍어야 앨범에 넣는다. 적지 않은 내용은 한 장이어도 넣는다.
+ * nearMinutes: 내용을 모르는 사진이 앞뒤 사진을 따르는 간격. minExamples·lift: 장면 이름을 권하는 데 필요한 예시 수와, 전체보다 몇 배 자주 나와야 하는지
+ */
+export const CONTENT = { dayMin: { FASHION: 3, NATURE: 3, CITY: 3, VEHICLE: 3, ART: 3 } as Partial<Record<Theme, number>>, nearMinutes: 5, minExamples: 2, lift: 3, hints: 8 } as const;
+export const dayMinOf = (theme: Theme): number => CONTENT.dayMin[theme] ?? 1;
 
 /** 일행이 보내 준 사진으로 볼 만한 내용 */
 export const COMPANION_THEMES: readonly Theme[] = ['NATURE', 'FASHION'];
 
 /**
  * 사진 앱은 장면 이름을 Mac 의 언어로 저장한다. 한국어 뒤의 영어 이름은 macOS 의 장면 이름표(scenetaxonomy)에서 같은 항목을 찾아 적었다.
- * 위에서부터 먼저 맞는 테마를 쓴다. min 은 필요한 라벨 수
+ * 사진의 내용은 맞는 것을 모두 쓰고, 사건을 정할 때는 위에서부터 먼저 맞는 하나만 본다. min 은 필요한 라벨 수
  */
 export const THEME_RULES: readonly { theme: Theme; min: number; labels: readonly string[] }[] = [
   { theme: 'FOOD', min: 1, labels: ['음식', '요리', '식사', '식기', '접시', '그릇', '수프', '스낵', '패스트푸드', '구운 음식', '브런치', '고기', '야채', '음료', '점심 식사', '저녁 식사',

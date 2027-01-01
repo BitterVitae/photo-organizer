@@ -54,7 +54,6 @@ function itemsOf(photos: AnalysisPhoto[]): Items {
 function strategy(id: string, regroup: (events: EventDraft[], rest: Items) => EventDraft[]): PhotoClassifier {
   return {
     version: `${ruleClassifier.version}+${id}-1`,
-    themeOf: ruleClassifier.themeOf,
     group(photos) {
       const items = itemsOf(photos), events = ruleClassifier.group(photos);
       const aside = events.filter((e) => ASIDE.includes(e.category));
@@ -164,7 +163,7 @@ function test(c: Condition | When, near: Geography['near']): (i: Item) => boolea
       case 'group': { const tests = c.items.map((x) => test(x, near)); return c.join === 'and' ? (i) => tests.every((f) => f(i)) : (i) => tests.some((f) => f(i)); }
       case 'place': { const text = same(c.text); return (i) => namesOf(i.photo).places.some((x) => x.includes(text)) || near(i).some((x) => same(x).includes(text)); }
       case 'scene': { const text = same(c.text); return (i) => namesOf(i.photo).scenes.has(text); }
-      case 'theme': return (i) => ruleClassifier.themeOf(i.photo) === c.is;
+      case 'theme': return (i) => i.photo.contents.includes(c.is);
       case 'category': return (i) => i.from.category === c.is;
       // 날짜는 사건과 같이 새벽을 전날로 본다.
       case 'dates': return (i) => c.from <= i.day && i.day <= c.to;
@@ -232,5 +231,5 @@ export function groupCustom({ steps }: GroupingRule, photos: AnalysisPhoto[]): {
   return { events: [...now, ...fixed], after };
 }
 export const customClassifier = (id: string, rule: GroupingRule): PhotoClassifier => ({
-  version: `${ruleClassifier.version}+custom-${id}-1`, themeOf: ruleClassifier.themeOf, group: (photos) => groupCustom(rule, photos).events,
+  version: `${ruleClassifier.version}+custom-${id}-2`, group: (photos) => groupCustom(rule, photos).events,
 });

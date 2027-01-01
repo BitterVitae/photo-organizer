@@ -6,10 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
-import { type ConditionHints, type GroupingPreview, DEFAULT_SCHEDULE, nextRun, SCHEDULE_FAILED, SCHEDULE_SYNCED, type Classification, type EventInfo, type PlanSummary, type RunInfo, type ScheduleInfo, type ScheduleRule, type StrategyOptions } from '@photo-organizer/api';
+import { type ContentInfo, type PhotoPage,  type ConditionHints, type GroupingPreview, DEFAULT_SCHEDULE, nextRun, SCHEDULE_FAILED, SCHEDULE_SYNCED, type Classification, type EventInfo, type PlanSummary, type RunInfo, type ScheduleInfo, type ScheduleRule, type StrategyOptions } from '@photo-organizer/api';
 import type { AlbumRequest, AlbumResult, AlbumWriter } from '@photo-organizer/engine';
-import { contentLanguage, ENV, GATEWAY, language, LIBRARY, SCHEDULE, setContentLanguage, setLanguage, SYNC } from '@photo-organizer/foundation';
-import { Events, Schedules, Store } from '@photo-organizer/store';
+import { contentLanguage, ENV, GATEWAY, language, LIBRARY, SCHEDULE, setContentLanguage, setLanguage, setNames, SYNC } from '@photo-organizer/foundation';
+import { readContentAlbums, Events, Schedules, Store } from '@photo-organizer/store';
 import { FakeLibrary, id, type FakeAsset } from '@photo-organizer/library/testing';
 import type { ApprovalRequest, Confirm } from './confirm.ts';
 import { startGateway } from './gateway.ts';
@@ -465,7 +465,7 @@ test('이전 예약을 Cron 식으로 옮긴다', (t) => {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   new Store(file).close();
   const db = new DatabaseSync(file);
-  db.exec('DROP VIEW library_entries; DROP TABLE library_albums; DROP TABLE other_album_entries; DROP TABLE custom_strategies; DROP TABLE scheduled_jobs; DROP TABLE job_runs; CREATE TABLE schedules (schedule_id INTEGER PRIMARY KEY, rule TEXT NOT NULL, next_at TEXT, last_at TEXT, last_ok INTEGER, last_message TEXT); PRAGMA user_version = 10');
+  db.exec('DROP VIEW library_entries; DROP TABLE library_albums; DROP TABLE other_album_entries; DROP TABLE custom_strategies; DROP TABLE content_marks; DROP TABLE scheduled_jobs; DROP TABLE job_runs; CREATE TABLE schedules (schedule_id INTEGER PRIMARY KEY, rule TEXT NOT NULL, next_at TEXT, last_at TEXT, last_ok INTEGER, last_message TEXT); PRAGMA user_version = 10');
   const old = { action: 'sync', every: 'week', hours: 3, days: [1, 3], time: '07:05', on: true }, put = db.prepare('INSERT INTO schedules (rule, next_at, last_at, last_ok, last_message) VALUES (?,?,?,?,?)');
   put.run(JSON.stringify(old), '2027-01-04T00:00:00.000Z', '2027-01-01T00:00:00.000Z', 1, '끝'); put.run(JSON.stringify({ ...old, action: 'check', every: 'hours', on: false }), null, null, null, null); put.run(JSON.stringify({ ...old, every: 'hours', hours: 1 }), null, null, null, null);
   db.close();
@@ -557,6 +557,32 @@ test('앨범이 늘기만 하는 구성 변경도 묻고, 읽을 수 없는 정�
   const n = shown.length; await set('category'); assert.deepEqual([shown.length - n, (await ok('getStrategies') as StrategyOptions).lost], [1, true], '기본 구성으로 돌아가도 묻는다');
   answer = SYNC.approvalWord; assert.deepEqual(await asked(), [1, false]);
 });
+test('업데이트로 내용별 앨범이 늘면 확인 창 생략을 꺼서 다시 묻는다', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'contents-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const upgraded = (name: string, quick: string) => {
+    const file = join(dir, name); new Store(file).close();
+    const db = new DatabaseSync(file), { user_version: v } = db.prepare('PRAGMA user_version').get() as { user_version: number };
+    db.exec(`DROP TABLE content_marks; DROP TABLE photo_themes; CREATE TABLE photo_themes (photo_id TEXT PRIMARY KEY REFERENCES photos, theme TEXT NOT NULL) WITHOUT ROWID; CREATE INDEX themes_by_name ON photo_themes (theme);
+      INSERT INTO app_albums (album_path, album_id) VALUES ('2024/등산/05월','A'); INSERT INTO settings (name, value) VALUES ('quickSync','${quick}'); PRAGMA user_version = ${v - 1}`); db.close();
+    const store = new Store(file), r = [store.setting('quickSync'), readContentAlbums(store).length]; store.close(); return r;
+  };
+  for (const quick of ['on', 'off']) assert.deepEqual(upgraded(`${quick}.db`, quick), [false, 8]);
+});
+test('내용별 앨범을 바꿔 앨범이 달라지면 묻고, 거절하면 그대로다', async (t) => {
+  const shown: ApprovalRequest[] = [];
+  let answer: string = SYNC.approvalWord;
+  const { host, ok } = await quickApp(t, (r) => { shown.push(r); return answer; }, [], [{ ...located[0]!, labels: [[1500, '음식']] }]);
+  const on = async () => (await ok('getContents') as ContentInfo[]).filter((x) => x.album).map((x) => x.theme), set = async (albums: string[], labels = {}) => { await ok('setContents', { albums, labels }); await host.idle(); };
+  await set(['CITY']); await ok('syncNew'); await host.idle(); assert.equal(host.job.last?.ok, true, host.job.last?.message);
+  shown.length = 0; answer = '';
+  await set(['CITY', 'FOOD']); assert.deepEqual([await on(), shown.length], [['CITY'], 1]);
+  answer = SYNC.approvalWord; await set(['CITY', 'FOOD']); assert.deepEqual([await on(), host.job.last?.ok], [['FOOD', 'CITY'], true]);
+  await set(['CITY', 'FOOD', 'ART']); assert.equal(shown.length, 2, '앨범이 그대로면 묻지 않는다');
+  const { items } = await ok('listPhotos', { offset: 0 }) as PhotoPage;
+  assert.ok((await ok('markContent', { photoId: items[0]!.id, theme: 'ART', fits: true }) as string[]).includes('ART'));
+  assert.equal((await host.handle('markContent', { photoId: 'AAAAAAAA-0000-0000-0000-000000000000', theme: 'ART', fits: true })).ok, false);
+  assert.equal((await host.handle('markContent', { photoId: items[0]!.id, theme: 'OTHER', fits: true })).ok, false);
+});
 test('확정한 사건은 골라서 승인했을 때만 다시 묶고, 직접 고친 사건은 그대로 둔다', async (t) => {
   const shown: ApprovalRequest[] = [];
   let answer = '';
@@ -572,6 +598,33 @@ test('확정한 사건은 골라서 승인했을 때만 다시 묶고, 직접 �
   const after = await events(); assert.equal(host.job.last?.ok, true, host.job.last?.message);
   assert.deepEqual(after.filter(([, status]) => status === 'confirmed'), [['내가 고침', 'confirmed']]); assert.equal(after.length, 3);
   assert.equal(readdirSync(join(paths.databaseDir, 'Backups')).length, 1);
+});
+test('이름을 바꿔도 분류는 그대로고, 앨범에 쓰면 만든 앨범이 있을 때 묻는다', async (t) => {
+  const shown: ApprovalRequest[] = [];
+  let answer: string = SYNC.approvalWord;
+  const { host, ok, paths: files } = await quickApp(t, (r) => { shown.push(r); return answer; });
+  t.after(() => setNames({ names: {}, inAlbums: false }));
+  const set = async (names: Record<string, string>, inAlbums: boolean) => { await ok('setNames', { names, inAlbums }); await host.idle(); return host.job.last?.ok; };
+  const daily = async () => (await ok('getClassification') as Classification).categories.find((x) => x.code === 'DAILY')!.name, paths = async () => (await ok('getStrategies') as StrategyOptions).layouts[0]!.examples.join();
+  await ok('syncNew'); await host.idle(); assert.equal(host.job.last?.ok, true, host.job.last?.message);
+  shown.length = 0; answer = '';
+  assert.equal(await set({ DAILY: ' ☕ 하루 ', TRAVEL_ABROAD: '' }, false), true);
+  assert.deepEqual([await daily(), shown.length], ['☕ 하루', 0], '화면에만 쓰면 앨범이 그대로라 묻지 않는다');
+  assert.doesNotMatch(await paths(), /하루/);
+  assert.equal(await set({ DAILY: '하루' }, true), false); assert.deepEqual([await daily(), shown.length], ['☕ 하루', 1], '거절하면 바뀌지 않는다');
+  assert.equal(await set({ DAILY: '등산' }, false), false); assert.match(host.job.last!.message, /겹칩니다/);
+  assert.equal((await host.handle('setNames', { names: { DAILY: '하\n루' }, inAlbums: false })).ok, false);
+  answer = SYNC.approvalWord;
+  assert.equal(await set({ DAILY: '하루' }, true), true); assert.match(await paths(), /하루/);
+  assert.equal(await set({ CAPTURE: '일상' }, true), false); assert.match(host.job.last!.message, /이미 쓰는/, '일상 앨범에 캡처가 섞인다');
+  assert.equal(await set({ DAILY: '나날' }, true), true);
+  assert.equal(await set({ CAPTURE: '하루' }, true), false, '전에 앨범에 쓴 이름도 막는다');
+  assert.equal((await host.handle('addCategory', { name: '하루' })).ok, false);
+  assert.equal(await set({ HIKING: '⛰️ 산' }, true), true); assert.equal(await daily(), '나날', '보내지 않은 이름은 그대로다');
+  const [event] = await ok('listEvents') as EventInfo[]; assert.match(event!.title, /나날/);
+  const db = new DatabaseSync(files.databaseFile); db.prepare("UPDATE settings SET value='{' WHERE name='names'").run(); db.close();
+  await ok('syncNew'); await host.idle(); assert.equal(host.job.last?.ok, false); assert.match(host.job.last!.message, /저장된 이름/);
+  assert.equal(await set({}, false), true); assert.equal(await daily(), '일상');
 });
 test('언어를 바꾸면 화면만 바뀌고, 이미 확정한 사건이 있으면 이름의 언어는 그대로다', async (t) => {
   const { host, ok } = setup(t, async () => '');

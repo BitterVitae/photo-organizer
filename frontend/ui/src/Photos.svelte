@@ -53,6 +53,6 @@
 {#if total !== null && offset < total}<button class="btn" disabled={loading} onclick={more}>{t`더 보기`}</button>{/if}
 {#if viewing !== null && items[viewing]}
   {@const at = viewing}
-  <Viewer {client} photo={items[at]!} onClose={() => (viewing = null)}
+  <Viewer {client} photo={items[at]!} {onError} onThemes={(id, themes) => { const item = items.find((i) => i.id === id); if (item) item.themes = themes; }} onClose={() => (viewing = null)}
     onMove={{ previous: at > 0 ? () => void step(at - 1) : null, next: at + 1 < items.length || (total !== null && offset < total) ? () => void step(at + 1) : null }} />
 {/if}

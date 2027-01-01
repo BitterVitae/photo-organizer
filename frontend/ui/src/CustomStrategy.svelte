@@ -68,7 +68,7 @@
       </div>
       <p class="muted mt-1">{t`마지막 단계가 사진이 들어가는 앨범이고, 그 앞은 폴더입니다.`}</p>
     </fieldset>
-    <label class="flex w-fit cursor-pointer items-center gap-2"><input type="checkbox" class="size-4 accent-accent" bind:checked={layout.themes} />{t`맛집·음식은 월별 앨범에도 함께 넣기`}</label>
+    <label class="flex w-fit cursor-pointer items-center gap-2"><input type="checkbox" class="size-4 accent-accent" bind:checked={layout.themes} />{t`내용별 앨범에도 함께 넣기`}</label>
     <div><p class="font-medium">{t`이렇게 만들어집니다`}</p>{#each examples as path (path)}<code class="mt-1 block font-sans text-small break-all text-faint">{path}</code>{/each}</div>
   {/if}
   <div class="flex gap-2"><button class="btn btn-primary" disabled={saving || !name.trim()}>{t`목록에 추가`}</button><button type="button" class="btn" onclick={onClose}>{t`취소`}</button></div>

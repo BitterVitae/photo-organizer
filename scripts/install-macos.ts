@@ -1,6 +1,7 @@
 // Photo Organizer.app 을 만들어 /Applications 에 설치한다.
 //   pnpm install:mac                설치(시작프로그램 등록은 지금 상태 그대로)
 //   pnpm install:mac --login-item   로그인할 때 창 없이 시작하게 등록
+//   pnpm install:mac --dock         Dock 에 늘 보이게 고정
 //   pnpm install:mac --uninstall    앱과 등록을 지운다. 사진·DB(~/Pictures/PhotoOrganizer)는 그대로 둔다
 import { setLanguage, systemLanguage, t } from '../shared/foundation/src/i18n.ts';
 import { execFileSync } from 'node:child_process';
@@ -20,7 +21,7 @@ const LSREGISTER = '/System/Library/Frameworks/CoreServices.framework/Frameworks
 const run = (command: string, args: string[], cwd = root) => execFileSync(command, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const quiet = (command: string, args: string[]) => { try { return run(command, args).trim(); } catch { return ''; } };
 
-const args = process.argv.slice(2), unknown = args.find((a) => !['--login-item', '--uninstall'].includes(a));
+const args = process.argv.slice(2), unknown = args.find((a) => !['--login-item', '--dock', '--uninstall'].includes(a));
 if (unknown) throw new Error(t`모르는 옵션입니다: ${unknown}`);
 if (process.platform !== 'darwin') throw new Error(t`macOS 에서만 설치할 수 있습니다.`);
 // 사진을 옮기는 중일 수 있어 강제로 끄지 않는다.
@@ -66,6 +67,18 @@ async function install(): Promise<void> {
     console.log(t`설치했습니다: ${target} (${version})`);
   } finally { rmSync(temp, { recursive: true, force: true }); }
   if (registered || args.includes('--login-item')) register();
+  if (args.includes('--dock')) pin();
+}
+
+/** 이미 있으면 그대로 둔다. Dock 은 다시 시작해야 바뀐 목록을 읽는다. */
+function pin(): void {
+  const url = `file://${encodeURI(target)}/`;
+  if (!quiet('defaults', ['read', 'com.apple.dock', 'persistent-apps']).includes(`"${url}"`)) {
+    run('defaults', ['write', 'com.apple.dock', 'persistent-apps', '-array-add',
+      `<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>${url}</string><key>_CFURLStringType</key><integer>15</integer></dict></dict><key>tile-type</key><string>file-tile</string></dict>`]);
+    run('killall', ['Dock']);
+  }
+  console.log(t`Dock 에 고정했습니다.`);
 }
 
 function register(): void {

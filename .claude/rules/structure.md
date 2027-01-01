@@ -19,5 +19,6 @@
 - 함수·문구·판단 기준도 한 곳에서만 정의한다(SSOT). 여러 환경이 같이 쓰는 계획 문구와 상태 이름은 `shared/api/src/plan.ts`, 사진 선별 조건은 `backend/store` 에 둔다.
 - 분류와 폴더 구성은 전략이다(`shared/api/src/strategy.ts`, 결정 0006). 앨범 경로를 전략 밖에서 만들지 않는다. 고를 수 있는 전략은 `backend/host/src/strategies.ts` 에 등록한다. 사용자가 만드는 것의 값과 검사는 `shared/api/src/custom.ts` 에 둔다(결정 0010).
 - 화면에 보이는 말은 한국어로 쓰고 `t`(화면), `c`(앨범·사건 이름), `stored`(DB), `msg`(상수 표)를 거친다. 영어는 `shared/foundation/src/en.ts` 에만 둔다(결정 0008).
+- 카테고리와 사진 내용의 이름은 `shared/foundation/src/names.ts` 를 거쳐 보여 주고 앨범에 쓴다(결정 0011).
 - 예약의 작업과 프리셋은 `shared/api/src/schedule.ts`, Cron 해석은 `cron.ts` 한 곳에 둔다(결정 0009).
 - 의존 방향은 `scripts/check-boundaries.mjs` 가 검사한다.
