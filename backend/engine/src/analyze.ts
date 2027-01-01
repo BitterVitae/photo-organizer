@@ -134,8 +134,8 @@ function joinHubs(found: Group[], daily: P[]): [Group[], P[]] {
     : (has(p, ACTIVITY_LABELS.station) && !has(p, ACTIVITY_LABELS.subway)) || placesMatching(p, GROUND_HUB_PLACE, NOT_HUB_PLACE).length ? A.hubs.ground : undefined;
   // 추정한 위치는 옆 사진의 좌표를 베낀 것이라 함께 찍었다는 근거가 되지 못한다.
   const together = (at: P, hub: Hub, p: P) => at.where === 'located' && p.where === 'located' && Math.abs(at.ms - p.ms) <= hub.stayHours * HOUR && distanceKm(at.at!, p.at!) <= hub.nearKm;
-  // 공항이 생활권에서 멀면 그 사진만으로 국내여행처럼 묶여 있다. 다른 곳에서 찍은 사진이 있으면 진짜 여행이다.
-  const stray = new Set(found.filter((g) => g.kind === 'TRAVEL_DOMESTIC' && g.photos.every((p) => hubOf(p) || g.photos.some((o) => { const hub = hubOf(o); return hub && together(o, hub, p); }))));
+  // 공항이 생활권에서 멀거나 다른 나라의 경유지면 그 사진만으로 여행처럼 묶여 있다. 다른 곳에서 찍은 사진이 있으면 진짜 여행이다.
+  const stray = new Set(found.filter((g) => g.kind.startsWith('TRAVEL') && g.photos.every((p) => hubOf(p) || (g.kind === 'TRAVEL_ABROAD' && p.source && hubOf(p.source)) || g.photos.some((o) => { const hub = hubOf(o); return hub && together(o, hub, p); }))));
   const oneDay = (g: Group) => g.photos.every((p) => p.day === g.photos[0]!.day);
   const spans = found.filter((g) => !stray.has(g) && (g.kind === 'TRAVEL_ABROAD' || (g.kind === 'TRAVEL_DOMESTIC' && (!oneDay(g) || g.photos.length >= A.dayTripMin))))
     .map((g) => {
@@ -149,13 +149,15 @@ function joinHubs(found: Group[], daily: P[]): [Group[], P[]] {
   /** 여행이 끝난 뒤 이미 생활권에서 찍은 사진이 있으면 집에 돌아온 것이라, 그 뒤의 공항은 마중 같은 다른 일이다. */
   const cameHome = (to: number, p: P, hub: Hub) => daily.some((o) => o.where === 'located' && o.ms > to && o.ms < p.ms && !hubOf(o) && !together(p, hub, o));
   // 시차 때문에 출국 공항의 현지 시각이 도착지 첫 사진보다 늦을 수 있어, 여행 기간 안이면 간격을 0 으로 본다.
-  const tripOf = (p: P, hub: Hub) => spans.filter((s) => p.ms >= s.from - hub.beforeHours * HOUR && p.ms <= s.to + hub.afterHours * HOUR && !cameHome(s.to, p, hub))
+  // 다른 나라의 공항은 국내여행의 출발·도착 지점이 아니다.
+  const layover = new Set([...stray].filter((g) => g.kind === 'TRAVEL_ABROAD').flatMap((g) => g.photos));
+  const tripOf = (p: P, hub: Hub) => spans.filter((s) => (!layover.has(p) || s.group.kind === 'TRAVEL_ABROAD') && p.ms >= s.from - hub.beforeHours * HOUR && p.ms <= s.to + hub.afterHours * HOUR && !cameHome(s.to, p, hub))
     .map((s) => ({ group: s.group, gap: Math.max(s.from - p.ms, p.ms - s.to, 0) })).sort((a, b) => a.gap - b.gap)[0]?.group;
   const pool = [...daily, ...[...stray].flatMap((g) => g.photos)];
   const anchors = pool.flatMap((p) => { const hub = hubOf(p), trip = hub && tripOf(p, hub); return trip ? [{ p, hub, trip }] : []; });
   const taken = new Set<P>();
   for (const p of pool) {
-    const hit = anchors.find((a) => a.p === p) ?? anchors.find((a) => together(a.p, a.hub, p));
+    const hit = anchors.find((a) => a.p === p) ?? anchors.find((a) => together(a.p, a.hub, p) || (layover.has(p) && a.p === p.source));
     if (hit) { p.joined = HUB_REASON; hit.trip.photos.push(p); taken.add(p); }
   }
   for (const s of spans) s.group.photos.sort((a, b) => a.ms - b.ms);

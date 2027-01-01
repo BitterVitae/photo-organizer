@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { LIMITS, t } from '@photo-organizer/foundation';
-import type { CaptureDate } from '@photo-organizer/library';
+import { localOffsets, type CaptureDate, type TimedPhoto } from '@photo-organizer/library';
 import type { SourceAsset, SourceLibrary } from '@photo-organizer/library';
 
 /** 배열 순서가 곧 DB 버전이다. 이미 배포한 항목은 고치지 말고 뒤에 추가한다. */
@@ -150,6 +150,11 @@ const MIGRATIONS = [`
   CREATE INDEX themes_by_name ON photo_themes (theme);
   CREATE TABLE content_marks (photo_id TEXT NOT NULL REFERENCES photos, theme TEXT NOT NULL, fits INTEGER NOT NULL, PRIMARY KEY (photo_id, theme)) WITHOUT ROWID;
   UPDATE settings SET value='off' WHERE name='quickSync';
+`, `
+  -- 적힌 시각에 시간대가 함께 있는지. 아직 파일에서 확인하지 않았으면 NULL 이다.
+  ALTER TABLE photos ADD COLUMN time_zoned INTEGER;
+  -- 해외 사진의 날짜를 현지 시각으로 바로잡으면(correctTimes) 전에 승인한 것과 다른 앨범이 생긴다. 다음 동기화 때 묻는다.
+  UPDATE settings SET value='off' WHERE name='quickSync';
 `];
 
 /** 복사 검증을 할 수 있어 계획에 넣을 수 있는 사진. 계획과 현황이 같은 기준을 쓴다. */
@@ -198,7 +203,7 @@ export class Store {
       const find = this.db.prepare('SELECT file_path, file_size, file_mtime_ms, original_state, library_captured_ms, tz_offset_seconds, managed_path FROM photos WHERE photo_id = ?');
       const insert = this.db.prepare(`INSERT INTO photos (photo_id, file_path, original_state, media_type, is_screenshot,
         date_source, date_confidence, metadata_status, first_scan_id, last_scan_id) VALUES (?,?,?,?,?,'unknown',0,'pending',?,?)`);
-      const reset = this.db.prepare(`UPDATE photos SET file_hash=NULL, altitude=NULL, captured_at=?, captured_local=?, captured_date=?,
+      const reset = this.db.prepare(`UPDATE photos SET file_hash=NULL, altitude=NULL, time_zoned=NULL, captured_at=?, captured_local=?, captured_date=?,
         date_source=?, date_confidence=?, metadata_status=?, metadata_error=NULL WHERE photo_id=?`);
       const update = this.db.prepare(`UPDATE photos SET file_path=?, original_name=?, live_pair_path=?, file_size=?, file_mtime_ms=?,
         original_state=?, media_type=?, is_screenshot=?, source_app=?, library_captured_ms=?, tz_offset_seconds=?, latitude=?, longitude=?,
@@ -244,12 +249,35 @@ export class Store {
         this.db.prepare('DELETE FROM app_album_items WHERE album_path=?').run(a.path);
         this.db.prepare('DELETE FROM app_albums WHERE album_path=?').run(a.path);
       }
+      this.correctTimes();
       const missing = Number(this.db.prepare('UPDATE photos SET missing_since=? WHERE last_scan_id<>? AND missing_since IS NULL').run(at, scan).changes);
       this.db.prepare('UPDATE scans SET finished_at=?, seen=?, added=?, changed=?, missing=? WHERE scan_id=?')
         .run(new Date().toISOString(), assets.length, added, changed, missing, scan);
       return { seen: assets.length, added, changed, missing };
     });
   }
+
+  /**
+   * 찍은 순간은 그대로 두고, 현지 시각과 날짜만 찍은 곳의 시간대로 맞춘다. 몇 번 불러도 결과가 같다. 부르는 쪽에서 트랜잭션으로 묶는다.
+   * 시간대가 함께 적힌 사진만 맞춘다. 없으면 적힌 시각이 이미 현지 시각일 수 있다(안드로이드, 카메라).
+   * 촬영 시각이 아예 없는 사진은 보관함에 들어온 순간을 쓰므로 그때 있던 곳에 맞춘다. 확인하지 못한 사진은 돌려준다.
+   */
+  correctTimes(): { id: string; path: string }[] {
+    const rows = this.db.prepare(`SELECT photo_id id, captured_at at, captured_local local, tz_offset_seconds tzSeconds, latitude lat, longitude lon, camera, time_zoned zoned, source_app app, date_source source,
+      CASE WHEN original_state='local' THEN file_path ELSE managed_path END path, missing_since missing,
+      (SELECT value FROM photo_labels l WHERE l.photo_id=photos.photo_id AND kind='country' LIMIT 1) country
+      FROM photos WHERE captured_at IS NOT NULL AND tz_offset_seconds IS NOT NULL`).all() as unknown as (Omit<TimedPhoto, 'utcMs' | 'own'> & { at: string; local: string; zoned: number | null; app: string | null; source: string; path: string | null; missing: string | null })[];
+    const offsets = localOffsets(rows.map((r) => ({ ...r, own: r.app === null, utcMs: Date.parse(r.at) }))), set = this.db.prepare('UPDATE photos SET captured_local=?, captured_date=? WHERE photo_id=?');
+    const unsure: { id: string; path: string }[] = [];
+    for (const r of rows) {
+      const offset = offsets.get(r.id)!;
+      if (offset !== r.tzSeconds && r.zoned === null && r.path !== null && r.missing === null) unsure.push({ id: r.id, path: r.path });
+      const local = new Date(Date.parse(r.at) + (r.zoned === 1 || (r.zoned === 0 && r.source === 'photos_library') ? offset : r.tzSeconds) * 1000).toISOString().slice(0, 19);
+      if (local !== r.local) set.run(local, local.slice(0, 10), r.id);
+    }
+    return unsure;
+  }
+  setZoned(id: string, zoned: boolean): void { this.db.prepare('UPDATE photos SET time_zoned=? WHERE photo_id=?').run(Number(zoned), id); }
 
   /** 저장한 파일과, 그 사진의 복제본이 들어 있어야 할 앨범 폴더 */
   managedFiles(): { id: string; paths: string[]; albums: string[] }[] {
@@ -275,10 +303,10 @@ export class Store {
   }
   retryErrors(): void { this.db.exec("UPDATE photos SET metadata_status='pending', metadata_error=NULL WHERE metadata_status='error'"); }
 
-  saveMetadata(id: string, hash: string, altitude: number | null, d: CaptureDate): void {
+  saveMetadata(id: string, hash: string, altitude: number | null, d: CaptureDate, zoned: boolean): void {
     this.db.prepare(`UPDATE photos SET file_hash=?, altitude=?, captured_at=?, captured_local=?, captured_date=?, date_source=?,
-      date_confidence=?, metadata_status='done', metadata_error=NULL WHERE photo_id=?`)
-      .run(hash, altitude, d.capturedAt, d.capturedLocal, d.capturedDate, d.source, d.confidence, id);
+      date_confidence=?, time_zoned=?, metadata_status='done', metadata_error=NULL WHERE photo_id=?`)
+      .run(hash, altitude, d.capturedAt, d.capturedLocal, d.capturedDate, d.source, d.confidence, Number(zoned), id);
   }
   /** 해시를 구했으면 같이 남긴다. EXIF 를 못 읽어도 복사 검증은 할 수 있다. */
   saveError(id: string, message: string, hash: string | null): void {

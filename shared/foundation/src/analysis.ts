@@ -3,7 +3,7 @@ import { msg } from './i18n.ts';
 
 /** 사건 분석의 기준값·분류·라벨 묶음. 바꾸면 version 을 올려 어떤 기준으로 나온 결과인지 남긴다. */
 export const ANALYSIS = {
-  version: 'rules-5',
+  version: 'rules-6',
   /** 자정을 넘긴 활동을 같은 날로 보려고 하루의 시작을 늦춘다. */
   dayStartHour: 4,
   /** 날짜 신뢰도가 이 값 이하면 날짜를 모르는 것으로 본다(DATE_CONFIDENCE.conflict). */

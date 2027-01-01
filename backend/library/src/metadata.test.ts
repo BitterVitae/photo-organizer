@@ -3,9 +3,10 @@ import { test } from 'node:test';
 import { DATE_CONFIDENCE, LIMITS } from '@photo-organizer/foundation';
 import { resolveCaptureDate } from './capture-date.ts';
 import { parseExifDate, toExifData } from './exif.ts';
+import { localOffsets, type TimedPhoto } from './timezone.ts';
 import { validCoordinates } from './photos-library.ts';
 
-const exif = (takenLocal: string) => ({ takenLocal, source: 'exif_original' as const, altitude: null });
+const exif = (takenLocal: string) => ({ takenLocal, source: 'exif_original' as const, altitude: null, zoned: true });
 
 test('잘못된 EXIF 날짜는 버린다', () => {
   assert.equal(parseExifDate('2024:02:18 09:10:11+09:00'), '2024-02-18T09:10:11');
@@ -34,4 +35,16 @@ test('위치 없음 표시값을 좌표로 쓰지 않는다', () => {
   assert.equal(validCoordinates(-180, -180), null);
   assert.equal(validCoordinates(0, 0), null);
   assert.deepEqual(validCoordinates(37.5, 127), [37.5, 127]);
+});
+test('시각에 시간대가 함께 적혔는지 알아본다', () => {
+  const at = '2024:09:07 03:00:00', zoned = (tags: Record<string, unknown>) => toExifData(tags).zoned;
+  assert.deepEqual([zoned({ 'EXIF:DateTimeOriginal': at, 'EXIF:OffsetTimeOriginal': '+09:00' }), zoned({ 'EXIF:DateTimeOriginal': at, 'EXIF:OffsetTime': '+09:00' }), zoned({ 'EXIF:DateTimeOriginal': at }), zoned({ 'QuickTime:CreationDate': `${at}+09:00` }), zoned({ 'QuickTime:CreationDate': at })], [true, true, false, true, false]);
+});
+test('근처에서 쓰지 않는 시간대는 같은 나라에서 쓰더라도 믿지 않고, 이동하는 날에는 멀리 있는 사진을 따르지 않는다', () => {
+  const kst = 32400, at = (id: string, utc: string, lat: number | null, lon: number | null, country: string | null, more: Partial<TimedPhoto> = {}): TimedPhoto => ({ id, utcMs: Date.parse(utc), tzSeconds: kst, lat, lon, country, camera: '폰', own: true, ...more });
+  const hours = (...list: TimedPhoto[]) => { const r = localOffsets(list); return list.map((p) => r.get(p.id)! / 3600); };
+  assert.deepEqual(hours(at('bali', '2026-06-10T15:30:00Z', -8.7, 115.2, '인도네시아'), at('seattle', '2026-07-01T20:00:00Z', 47.6, -122.3, '미국'), at('calgary', '2026-07-02T20:00:00Z', 51.05, -114.07, '캐나다'), at('lhasa', '2026-07-03T20:00:00Z', 29.65, 91.1, '중국')), [8, -7, -6, 8]);
+  assert.deepEqual(hours(at('home', '2026-06-30T21:00:00Z', 37.56, 126.98, '대한민국'), at('lounge', '2026-07-01T10:00:00Z', null, null, null), at('hawaii', '2026-07-01T21:30:00Z', 21.3, -157.85, '미국')), [9, 9, -10]);
+  const madrid = at('madrid', '2026-09-06T18:00:00Z', 40.41, -3.7, '스페인'), got = { camera: null, own: false };
+  assert.deepEqual(hours(madrid, at('received', '2026-09-06T19:00:00Z', null, null, null, got), at('later', '2026-09-20T19:00:00Z', null, null, null, got), at('sister', '2026-09-06T19:00:00Z', null, null, null, { camera: '안드로이드', own: false })), [2, 2, 9, 9]);
 });

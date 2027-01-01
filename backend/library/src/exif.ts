@@ -9,10 +9,12 @@ export type ExifData = {
   /** 촬영지 현지 시각 `YYYY-MM-DDTHH:MM:SS` */
   takenLocal: string | null;
   source: 'exif_original' | 'exif_digitized' | 'video_metadata' | null;
+  /** 시각에 시간대가 함께 적혀 있는지. 없으면 어느 나라 시각인지 알 수 없다. */
+  zoned: boolean;
   altitude: number | null;
 };
 
-const TAGS = ['EXIF:DateTimeOriginal', 'EXIF:CreateDate', 'QuickTime:CreationDate', 'Composite:GPSAltitude'] as const;
+const TAGS = ['EXIF:DateTimeOriginal', 'EXIF:CreateDate', 'QuickTime:CreationDate', 'EXIF:OffsetTimeOriginal', 'EXIF:OffsetTimeDigitized', 'EXIF:OffsetTime', 'Composite:GPSAltitude'] as const;
 
 export function parseExifDate(value: unknown): string | null {
   const m = typeof value === 'string' && /^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/.exec(value);
@@ -25,17 +27,17 @@ export function parseExifDate(value: unknown): string | null {
 
 export function toExifData(tags: Record<string, unknown>): ExifData {
   const candidates = [
-    ['exif_original', tags['EXIF:DateTimeOriginal']],
-    ['exif_digitized', tags['EXIF:CreateDate']],
-    ['video_metadata', tags['QuickTime:CreationDate']],
+    ['exif_original', tags['EXIF:DateTimeOriginal'], tags['EXIF:OffsetTimeOriginal'] ?? tags['EXIF:OffsetTime']],
+    ['exif_digitized', tags['EXIF:CreateDate'], tags['EXIF:OffsetTimeDigitized'] ?? tags['EXIF:OffsetTime']],
+    ['video_metadata', tags['QuickTime:CreationDate'], tags['QuickTime:CreationDate']],
   ] as const;
   const altitude = tags['Composite:GPSAltitude'];
   const base = { altitude: typeof altitude === 'number' ? altitude : null };
-  for (const [source, raw] of candidates) {
+  for (const [source, raw, zone] of candidates) {
     const takenLocal = parseExifDate(raw);
-    if (takenLocal) return { ...base, takenLocal, source };
+    if (takenLocal) return { ...base, takenLocal, source, zoned: typeof zone === 'string' && /(Z|[+-]\d\d:?\d\d)$/.test(zone.trim()) };
   }
-  return { ...base, takenLocal: null, source: null };
+  return { ...base, takenLocal: null, source: null, zoned: false };
 }
 
 /** exiftool 은 읽기 옵션으로만 부른다. 읽지 못한 파일은 결과에 없다. */

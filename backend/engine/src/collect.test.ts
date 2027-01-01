@@ -87,3 +87,18 @@ test('읽는 도중 파일이 모두 없어져도 멈추지 않고 그 사진만
   assert.deepEqual(await extractMetadata(store), { done: 0, failed: 1 });
   assert.equal(photo(1).metadata_status, 'error');
 });
+test('해외에서 시간대를 바꾸지 않은 사진은 현지 날짜로 맞추고, 맞는 사진과 찍은 순간은 그대로 둔다', async (t) => {
+  const SPAIN: [number, string][] = [[12, '스페인']], madrid = { lat: 40.41, lon: -3.7, labels: SPAIN }, evening = '2024-09-06T18:00:00Z';
+  const { store, scan, photo } = setup(t, [
+    { n: 1, utc: evening, ...madrid }, { n: 2, utc: evening, tz: 7200, ...madrid }, { n: 3, utc: '2024-09-06T19:00:00Z' }, { n: 4, utc: '2024-09-09T19:00:00Z' },
+    { n: 5, utc: evening, lat: 28.1, lon: -15.4, labels: SPAIN }, { n: 6, utc: evening, tz: 3600, ...madrid }, { n: 7, utc: '2024-01-06T18:00:00Z', ...madrid }, { n: 8, utc: evening, lat: 1, lon: 1, labels: [[12, '모르는 나라']] }, { n: 9, utc: evening, ...madrid }]);
+  await scan(); await extractMetadata(store);
+  // 가짜 사진에는 EXIF 가 없어 촬영 시각이 적힌 것처럼 바꾼다. 9번은 시간대 없이 시각만 적는 폰이다.
+  store.db.exec(`UPDATE photos SET date_source='exif_original', time_zoned=(photo_id<>'${id(9)}'), camera=CASE WHEN photo_id='${id(5)}' THEN '다른 폰' ELSE '폰' END`);
+  store.correctTimes();
+  const local = (n: number) => photo(n).captured_local;
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8, 9].map(local), ['2024-09-06T20:00:00', '2024-09-06T20:00:00', '2024-09-06T21:00:00', '2024-09-10T04:00:00', '2024-09-06T19:00:00', '2024-09-06T20:00:00', '2024-01-06T19:00:00', '2024-09-07T03:00:00', '2024-09-07T03:00:00']);
+  assert.deepEqual([photo(1).captured_date, photo(1).captured_at], ['2024-09-06', new Date(evening).toISOString()]);
+  assert.deepEqual(store.correctTimes(), []);
+  assert.equal((await scan()).changed, 0);
+});

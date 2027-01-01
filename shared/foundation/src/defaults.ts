@@ -31,6 +31,14 @@ export const MAC_SETTINGS = {
 export type MacSetting = keyof typeof MAC_SETTINGS;
 
 export const LIBRARY = {
+  /** 나라마다 쓰는 시간대와 대표 도시의 좌표. macOS 에 들어 있다. */
+  zoneTable: '/usr/share/zoneinfo/zone.tab',
+  /** 좁은 지역이나 일부만 쓰는 시간대라 근처 대도시(시애틀, 캘거리, 라싸)를 잘못 데려간다. */
+  minorZones: ['America/Boise', 'America/Creston', 'Asia/Urumqi'],
+  /** 표의 대표 도시가 너무 멀어 다른 시간대로 가는 곳 */
+  moreZoneCities: [{ country: 'US', name: 'America/Los_Angeles', lat: 47.6, lon: -122.3 }],
+  /** 카메라가 적은 시간대는 이 거리 안에 그 시간대를 쓰는 도시가 있을 때만 믿는다. */
+  zoneTrustKm: 1600,
   mainDb: 'database/Photos.sqlite',
   searchDb: 'database/search/psi.sqlite',
   sidecars: ['', '-wal', '-shm'],

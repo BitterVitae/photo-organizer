@@ -478,7 +478,7 @@ test('이전 예약을 Cron 식으로 옮긴다', (t) => {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   new Store(file).close();
   const db = new DatabaseSync(file);
-  db.exec('DROP VIEW library_entries; DROP TABLE library_albums; DROP TABLE other_album_entries; DROP TABLE custom_strategies; DROP TABLE content_marks; DROP TABLE scheduled_jobs; DROP TABLE job_runs; CREATE TABLE schedules (schedule_id INTEGER PRIMARY KEY, rule TEXT NOT NULL, next_at TEXT, last_at TEXT, last_ok INTEGER, last_message TEXT); PRAGMA user_version = 10');
+  db.exec('DROP VIEW library_entries; DROP TABLE library_albums; DROP TABLE other_album_entries; DROP TABLE custom_strategies; DROP TABLE content_marks; DROP TABLE scheduled_jobs; DROP TABLE job_runs; ALTER TABLE photos DROP COLUMN time_zoned; CREATE TABLE schedules (schedule_id INTEGER PRIMARY KEY, rule TEXT NOT NULL, next_at TEXT, last_at TEXT, last_ok INTEGER, last_message TEXT); PRAGMA user_version = 10');
   const old = { action: 'sync', every: 'week', hours: 3, days: [1, 3], time: '07:05', on: true }, put = db.prepare('INSERT INTO schedules (rule, next_at, last_at, last_ok, last_message) VALUES (?,?,?,?,?)');
   put.run(JSON.stringify(old), '2027-01-04T00:00:00.000Z', '2027-01-01T00:00:00.000Z', 1, '끝'); put.run(JSON.stringify({ ...old, action: 'check', every: 'hours', on: false }), null, null, null, null); put.run(JSON.stringify({ ...old, every: 'hours', hours: 1 }), null, null, null, null);
   db.close();
@@ -575,8 +575,8 @@ test('업데이트로 내용별 앨범이 늘면 확인 창 생략을 꺼서 다
   const upgraded = (name: string, quick: string) => {
     const file = join(dir, name); new Store(file).close();
     const db = new DatabaseSync(file), { user_version: v } = db.prepare('PRAGMA user_version').get() as { user_version: number };
-    db.exec(`DROP TABLE content_marks; DROP TABLE photo_themes; CREATE TABLE photo_themes (photo_id TEXT PRIMARY KEY REFERENCES photos, theme TEXT NOT NULL) WITHOUT ROWID; CREATE INDEX themes_by_name ON photo_themes (theme);
-      INSERT INTO app_albums (album_path, album_id) VALUES ('2024/등산/05월','A'); INSERT INTO settings (name, value) VALUES ('quickSync','${quick}'); PRAGMA user_version = ${v - 1}`); db.close();
+    db.exec(`ALTER TABLE photos DROP COLUMN time_zoned; DROP TABLE content_marks; DROP TABLE photo_themes; CREATE TABLE photo_themes (photo_id TEXT PRIMARY KEY REFERENCES photos, theme TEXT NOT NULL) WITHOUT ROWID; CREATE INDEX themes_by_name ON photo_themes (theme);
+      INSERT INTO app_albums (album_path, album_id) VALUES ('2024/등산/05월','A'); INSERT INTO settings (name, value) VALUES ('quickSync','${quick}'); PRAGMA user_version = ${v - 2}`); db.close();
     const store = new Store(file), r = [store.setting('quickSync'), readContentAlbums(store).length]; store.close(); return r;
   };
   for (const quick of ['on', 'off']) assert.deepEqual(upgraded(`${quick}.db`, quick), [false, 8]);

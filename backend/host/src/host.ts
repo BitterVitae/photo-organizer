@@ -3,7 +3,7 @@ import { statfs } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ALBUMS_ONLY_ADDED, describeAlbums, describeBlocked, describeChanged, describeChecked, describeConfirmed, describeConfirming, describeLater, describeOpenPlans, describePlan, describeStaleAlbums, describeUnsure, describeUnverified, isCommandName, isOpenPlan, type LanguageSetting, isSureEvent, NOTHING_TO_SYNC, PHOTOS_UNCHANGED, PARSERS, QUICK_SYNC_LABEL, QUICK_SYNC_NOTES, QUICK_SYNC_ONLY_MAC, QUICK_SYNC_OFF, QUICK_SYNC_ON, DEFAULT_SCHEDULE, JOB_NAMES, JOBS, PROFILES, SCHEDULE_FAILED, SCHEDULE_SYNCED, StopError, PHOTO_ID, type CommandName, type Commands, type EventInfo, type JobState, type PlanSummary, type Reply, type ScheduleInfo, type Strategies } from '@photo-organizer/api';
-import { classify, isPhotosAppLibrary, readContents, refreshContents, conditionHints, previewGrouping, extractMetadata, forgetLostFiles, runPlan, type AlbumWriter, type OriginalExporter } from '@photo-organizer/engine';
+import { correctTimes, classify, isPhotosAppLibrary, readContents, refreshContents, conditionHints, previewGrouping, extractMetadata, forgetLostFiles, runPlan, type AlbumWriter, type OriginalExporter } from '@photo-organizer/engine';
 import { CATEGORIES, baseCategory, EMOJI, LANGUAGES, language, LIMITS, MAC_SETTINGS, SCHEDULE, setLanguage, SYNC, t, themeKey, THEMES, type Language, type Theme } from '@photo-organizer/foundation';
 import { albumItemKey, cleanSnapshots, PhotosLibrarySource, readPreview, readThumbnail, resolveCaptureDate } from '@photo-organizer/library';
 import { addCustom, markContent, checkNaming, isNamingLost, deleteCustom, countAlbums, Events, originalPath, photoExists, readAlbums, readCategories, readNaming, readOverview, readPhotos, requireApproval, Schedules, Store, SyncPlans, type Outcome, type ScheduledRun } from '@photo-organizer/store';
@@ -76,7 +76,7 @@ export class Host {
     listPlans: () => this.#plans.list(),
     getJob: () => this.#job,
     collect: () => this.#start('collect', async (report) => (await this.#collect(report)).message),
-    analyze: () => this.#start('analyze', async () => this.#analyze()),
+    analyze: () => this.#start('analyze', async () => { await correctTimes(this.#store); return this.#analyze(); }),
     getClassification: () => this.#events.classification(),
     listEvents: ({ category }) => this.#events.list(category),
     setEventStatus: ({ eventIds, status }) => { this.#idleOnly(); this.#events.setStatus(eventIds, status); return null; },
@@ -145,7 +145,7 @@ export class Host {
         // 확인 창이 떠 있는 동안 다른 프로그램에서 지웠을 수 있다.
         this.#store.transaction(() => { strategiesOf(this.#store, choice); this.#store.setText('classifier', choice.classifier); this.#store.setText('layout', choice.layout); });
         this.#events.layout = this.#strategies().layout;
-        if (regroup || (choice.classifier !== before.classifier && this.#events.classification().analyzedAt)) { this.#phase('analyze'); this.#analyze(reopen); }
+        if (regroup || (choice.classifier !== before.classifier && this.#events.classification().analyzedAt)) { this.#phase('analyze'); await correctTimes(this.#store); this.#analyze(reopen); }
         return t`정리 방식을 바꿨습니다. 다음 동기화부터 적용됩니다.`;
       });
     },
@@ -285,7 +285,7 @@ export class Host {
   async #runJob({ job, asks }: ScheduleInfo, report: Report): Promise<{ message: string; news?: string | null }> {
     switch (job) {
       case 'collect': return { message: (await this.#collect(report)).message };
-      case 'group': this.#phase('analyze'); return { message: this.#analyze() };
+      case 'group': this.#phase('analyze'); await correctTimes(this.#store); return { message: this.#analyze() };
       case 'check': { const r = await this.#check(report); return { message: r.message, news: r.news ? r.message : null }; }
       case 'sync': {
         await this.#collect(report);

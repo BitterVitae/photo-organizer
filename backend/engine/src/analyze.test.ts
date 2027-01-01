@@ -220,3 +220,17 @@ test('출발·도착 지점의 이름만 알아본다', () => {
   const en = (x: string) => kind(x, 'South Korea');
   assert.deepEqual(['Incheon International Airport', 'Seoul Express Bus Terminal', 'Gimpo International Airport Station', 'Express Bus Terminal Station'].map(en), ['air', 'ground', null, null]);
 });
+test('경유지 공항은 나라가 달라도 그 여행이고, 공항 밖에서 찍었거나 이어진 여행이 없으면 따로다', () => {
+  const PARIS: Spot = { lat: 49.01, lon: 2.55, country: '프랑스', province: '일드프랑스' }, cdg = { places: ['파리 샤를 드골 국제공항'] };
+  const madrid: Spot = { lat: 40.41, lon: -3.7, country: '스페인', province: '마드리드' }, spain = ['11', '12', '13'].map((d) => day(`2026-06-${d}`, madrid)).flat();
+  const going = [shot('2026-06-10T18:00', PARIS, cdg), shot('2026-06-11T06:00', PARIS, cdg)], coming = [shot('2026-06-14T09:00', PARIS, cdg)];
+  const { trips, of } = run([airport('2026-06-10T09:00')], going, spain, coming);
+  assert.deepEqual(trips.map((t) => [t.title, t.photos.length]), [['스페인 여행', 19]]);
+  assert.match(of(going[0]!).photos.find((p) => p.photoId === going[0]!.id)!.reason, /공항/);
+  const louvre = shot('2026-06-14T15:00', { ...PARIS, lat: 48.86, lon: 2.34 });
+  assert.equal(run(spain, coming, [louvre]).trips.length, 2);
+  assert.deepEqual(run(coming).trips.map((t) => t.title), ['프랑스 여행']);
+  assert.deepEqual(run(spain, coming, [shot('2026-06-14T10:30', NOWHERE)]).trips.map((t) => t.photos.length), [17], '공항에서 위치를 따온 비행 중 사진');
+  const fukuoka: Spot = { lat: 33.59, lon: 130.45, country: '일본', province: '후쿠오카현' };
+  assert.deepEqual(run([shot('2026-06-12T18:00', fukuoka, { places: ['후쿠오카 국제공항'] })], day('2026-06-13', BUSAN), day('2026-06-14', BUSAN)).trips.map((t) => t.category).sort(), ['TRAVEL_ABROAD', 'TRAVEL_DOMESTIC']);
+});

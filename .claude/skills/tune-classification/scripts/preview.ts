@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
-import { classify } from '../../../../backend/engine/src/index.ts';
+import { classify, correctTimes } from '../../../../backend/engine/src/index.ts';
 import { readChoice, resolvePaths, strategiesOf, withLock } from '../../../../backend/host/src/index.ts';
 import { cleanSnapshots, snapshotPrefix } from '../../../../backend/library/src/index.ts';
 import { Events, Store, type RuleMove } from '../../../../backend/store/src/index.ts';
@@ -30,7 +30,7 @@ async function onCopy<T>(work: (events: Events) => T): Promise<T> {
   try {
     await copy(join(dir, 'copy.db'));
     const store = new Store(join(dir, 'copy.db'));
-    try { return work(new Events(store, strategiesOf(store, readChoice(store)).layout)); } finally { store.close(); }
+    try { await correctTimes(store); return work(new Events(store, strategiesOf(store, readChoice(store)).layout)); } finally { store.close(); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 const assigned = ({ store }: Events) => store.db.prepare(`SELECT ep.photo_id photo, e.event_id event, e.category, e.status, e.edited, ep.confidence, ep.reason
