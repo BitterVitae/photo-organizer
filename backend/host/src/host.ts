@@ -1,14 +1,17 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { ALBUMS_ONLY_ADDED, describeAlbums, describeBlocked, describeChanged, describeConfirmed, describeConfirming, describeLater, describeOpenPlans, describePlan, describeStaleAlbums, describeUnsure, describeUnverified, isCommandName, isOpenPlan, isSureEvent, NOTHING_TO_SYNC, PHOTOS_UNCHANGED, PARSERS, QUICK_SYNC_LABEL, QUICK_SYNC_NOTES, QUICK_SYNC_OFF, QUICK_SYNC_ON, PHOTO_ID, type CommandName, type Commands, type EventInfo, type JobState, type PlanSummary, type Reply } from '@photo-organizer/api';
-import { classify, extractMetadata, forgetLostFiles, runPlan, type AlbumWriter, type OriginalExporter } from '@photo-organizer/engine';
+import { ALBUMS_ONLY_ADDED, describeAlbums, describeBlocked, describeChanged, describeConfirmed, describeConfirming, describeLater, describeOpenPlans, describePlan, describeStaleAlbums, describeUnsure, describeUnverified, isCommandName, isOpenPlan, isSureEvent, NOTHING_TO_SYNC, PHOTOS_UNCHANGED, PARSERS, QUICK_SYNC_LABEL, QUICK_SYNC_NOTES, QUICK_SYNC_OFF, QUICK_SYNC_ON, PHOTO_ID, type CommandName, type Commands, type EventInfo, type JobState, type PlanSummary, type Reply, type Strategies } from '@photo-organizer/api';
+import { classify, extractMetadata, forgetLostFiles, ruleClassifier, runPlan, type AlbumWriter, type OriginalExporter } from '@photo-organizer/engine';
 import { LIMITS, SYNC } from '@photo-organizer/foundation';
 import { albumItemKey, cleanSnapshots, PhotosLibrarySource, readThumbnail, resolveCaptureDate } from '@photo-organizer/library';
-import { countAlbums, Events, photoExists, readAlbums, readOverview, readPhotos, requireApproval, Store, SyncPlans } from '@photo-organizer/store';
+import { countAlbums, Events, photoExists, readAlbums, readOverview, readPhotos, requireApproval, Store, SyncPlans, yearCategoryLayout } from '@photo-organizer/store';
 import type { Confirm } from './confirm.ts';
 import { withLock } from './lock.ts';
 import type { AppPaths } from './paths.ts';
 
-export type HostOptions = { paths: AppPaths; confirm: Confirm; exporter: OriginalExporter; albums: AlbumWriter; /** 사람이 누르는 Mac 앱 창에서만 켠다. 웹과 CLI 는 다른 프로그램도 부를 수 있어 늘 확인 창을 거친다. */ quickSync?: boolean; /** 시험에서만 줄인다. */ albumSettleMs?: number };
+/** 웹·Electron·CLI 가 함께 쓰는 기본 전략. 바꿀 때는 여기만 고친다. */
+export const DEFAULT_STRATEGIES: Strategies = { classifier: ruleClassifier, layout: yearCategoryLayout };
+
+export type HostOptions = { paths: AppPaths; confirm: Confirm; exporter: OriginalExporter; albums: AlbumWriter; /** 정하지 않은 전략은 기본값을 쓴다. */ strategies?: Partial<Strategies>; /** 사람이 누르는 Mac 앱 창에서만 켠다. 웹과 CLI 는 다른 프로그램도 부를 수 있어 늘 확인 창을 거친다. */ quickSync?: boolean; /** 시험에서만 줄인다. */ albumSettleMs?: number };
 type Handlers = { [N in CommandName]: (args: Commands[N]['args']) => Commands[N]['result'] | Promise<Commands[N]['result']> };
 type Report = (p: { done: number; failed: number; total: number }) => void;
 type AlbumOutcome = { ok: boolean; message: string; /** 넣은 사진(albumItemKey) */ added: string[] };
@@ -21,19 +24,20 @@ export class Host {
   readonly #albums: AlbumWriter;
   readonly #albumSettleMs: number;
   readonly #quickSync: boolean;
+  readonly #strategies: Strategies;
   readonly #store: Store;
   readonly #plans: SyncPlans;
   readonly #events: Events;
   #job: JobState = { kind: 'idle', done: 0, total: 0, failed: 0, last: null };
   #running: Promise<void> = Promise.resolve();
 
-  constructor({ paths, confirm, exporter, albums, quickSync = false, albumSettleMs = SYNC.albumSettleMs }: HostOptions) {
-    this.#quickSync = quickSync;
+  constructor({ paths, confirm, exporter, albums, strategies, quickSync = false, albumSettleMs = SYNC.albumSettleMs }: HostOptions) {
+    this.#quickSync = quickSync; this.#strategies = { ...DEFAULT_STRATEGIES, ...strategies };
     this.#paths = paths; this.#confirm = confirm; this.#exporter = exporter; this.#albums = albums; this.#albumSettleMs = albumSettleMs;
     cleanSnapshots();
     this.#store = new Store(paths.databaseFile);
     this.#plans = new SyncPlans(this.#store);
-    this.#events = new Events(this.#store);
+    this.#events = new Events(this.#store, this.#strategies.layout);
   }
 
   readonly #handlers: Handlers = {
@@ -218,8 +222,9 @@ export class Host {
   }
 
   #analyze(): string {
-    try { const r = classify(this.#events); return `사진 ${r.photos}개를 사건 후보 ${r.events}개로 묶었습니다.`; }
-    catch (e) { this.#events.logFailure((e as Error).message); throw e; }
+    const { classifier } = this.#strategies;
+    try { const r = classify(this.#events, classifier); return `사진 ${r.photos}개를 사건 후보 ${r.events}개로 묶었습니다.`; }
+    catch (e) { this.#events.logFailure((e as Error).message, classifier.version); throw e; }
   }
 
   /** 승인한 목록 가운데 지금도 유효한 것만 넣는다. 묶음마다 기록하므로 중단해도 이어서 할 수 있다. */

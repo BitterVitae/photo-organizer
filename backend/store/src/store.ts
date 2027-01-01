@@ -98,6 +98,12 @@ const MIGRATIONS = [`
   CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
   -- 사람이 내용을 보지 않고 확인 창 생략으로 승인된 계획. 이어서 실행할 때 생략할 수 없는 곳이면 다시 묻는다.
   ALTER TABLE sync_plans ADD COLUMN unseen INTEGER NOT NULL DEFAULT 0;
+`, `
+  -- 앨범 경로는 폴더 구성 전략(AlbumLayout)이 정한다. 여기 저장하던 이름은 카테고리와 제목에서 다시 만들 수 있다.
+  UPDATE events SET by_month=1 WHERE album_name='' AND edited=0 AND category IN ('DAILY','CAPTURE','RECEIVED');
+  DROP VIEW event_entries;
+  ALTER TABLE events DROP COLUMN folder_path;
+  ALTER TABLE events DROP COLUMN album_name;
 `];
 
 /** 복사 검증을 할 수 있어 계획에 넣을 수 있는 사진. 계획과 현황이 같은 기준을 쓴다. */

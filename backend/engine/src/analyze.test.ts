@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AIRPORT_PLACE, ANALYSIS, CONFIDENCE_BANDS, GROUND_HUB_PLACE, NOT_HUB_PLACE } from '@photo-organizer/foundation';
-import { analyze, type AnalysisPhoto } from './analyze.ts';
+import type { AnalysisPhoto } from '@photo-organizer/api';
+import { analyze } from './analyze.ts';
 
 type Spot = Pick<AnalysisPhoto, 'lat' | 'lon' | 'country' | 'province'>;
 const SEOUL: Spot = { lat: 37.56, lon: 126.98, country: '대한민국', province: '서울특별시' };

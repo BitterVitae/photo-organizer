@@ -1,16 +1,5 @@
+import type { AnalysisPhoto, EventDraft, PhotoClassifier } from '@photo-organizer/api';
 import { ACTIVITY_LABELS, AIRPORT_PLACE, ANALYSIS as A, CATEGORIES, COMPANION_THEMES, EXHIBITION_PLACE, GROUND_HUB_PLACE, MOUNTAIN_PLACE, NOT_HUB_PLACE, THEME_RULES, type CategoryCode, type Theme } from '@photo-organizer/foundation';
-
-export type AnalysisPhoto = {
-  id: string; /** 촬영지 현지 시각. 모르거나 믿을 수 없으면 null */ local: string | null;
-  lat: number | null; lon: number | null; altitude: number | null; country: string | null; province: string | null;
-  /** 장소 이름(poi·area·county·venue). 자세한 것부터 */ places: string[]; labels: string[];
-  isScreenshot: boolean; sourceApp: string | null;
-};
-export type Assignment = { photoId: string; confidence: number; reason: string };
-export type EventDraft = {
-  title: string; category: CategoryCode; startDate: string | null; endDate: string | null; place: string | null;
-  confidence: number; evidence: string[]; warnings: string[]; photos: Assignment[];
-};
 
 type Where = 'located' | 'inferred' | 'ambiguous' | 'unlocated';
 type Point = { lat: number; lon: number };
@@ -401,3 +390,6 @@ function draft(category: CategoryCode, title: string, photos: P[], confidence: n
   return { category, title, place, startDate: dates[0] ?? null, endDate: dates.at(-1) ?? null, confidence: Math.round(confidence * 100) / 100, evidence, warnings,
     photos: photos.map((p) => ({ photoId: p.id, confidence: !p.local ? 0 : p.joined ? A.assign.inferred : A.assign[p.where], reason: p.suspect ? 'GPS 가 잘못된 것으로 보여 앞뒤 사진을 따름' : p.joined ?? reason ?? REASONS[p.where] })) };
 }
+
+/** 기본 분류 전략(결정 0004): 사진 앱의 위치와 라벨을 규칙으로 판단한다. */
+export const ruleClassifier: PhotoClassifier = { version: A.version, group: analyze, themeOf };

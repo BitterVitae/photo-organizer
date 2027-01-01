@@ -1,16 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import type { AlbumCount, Classification, EventInfo, EventStatus } from '@photo-organizer/api';
-import { ANALYSIS, CATEGORIES, MONTHLY, THEME_ALBUMS, THEMES, PATHS, type Theme } from '@photo-organizer/foundation';
-import { folderKey, folderName } from '@photo-organizer/library';
+import type { AlbumCount, AlbumLayout, Assignment, Classification, EventDraft, EventInfo, EventStatus } from '@photo-organizer/api';
+import { ANALYSIS, CATEGORIES, MONTHLY, type Theme } from '@photo-organizer/foundation';
+import { folderKey } from '@photo-organizer/library';
+import { albumPaths, yearCategoryLayout } from './layout.ts';
 import type { Store } from './store.ts';
 
 export type PhotoRow = {
   id: string; local: string | null; lat: number | null; lon: number | null; altitude: number | null;
   isScreenshot: boolean; sourceApp: string | null; labels: { kind: string; value: string }[];
-};
-export type NewEvent = {
-  title: string; category: string; startDate: string | null; endDate: string | null; place: string | null;
-  confidence: number; evidence: string[]; warnings: string[]; photos: { photoId: string; confidence: number; reason: string }[];
 };
 /** 새 규칙에 따라 확정한 사건 사이에서 옮길 사진 */
 export type RuleMove = { photoId: string; from: string; to: string; confidence: number; reason: string };
@@ -23,13 +20,11 @@ const KEPT = "(status<>'candidate' OR edited=1)";
 
 export class Events {
   readonly store: Store;
-  constructor(store: Store) {
-    this.store = store;
+  readonly #layout: AlbumLayout;
+  constructor(store: Store, layout: AlbumLayout = yearCategoryLayout) {
+    this.store = store; this.#layout = layout;
     const add = store.db.prepare('INSERT OR IGNORE INTO categories (code, name, sort_order) VALUES (?,?,?)');
     store.transaction(() => Object.entries(CATEGORIES).forEach(([code, name], i) => add.run(code, name, i)));
-    // 폴더 이름 규칙이 바뀌기 전에 만든 사건을 새 규칙으로 맞춘다.
-    const old = store.db.prepare("SELECT event_id id FROM events WHERE album_name=''").all() as { id: string }[];
-    store.transaction(() => old.forEach((e) => this.#folder(e.id)));
   }
 
   /** 날짜를 믿을 수 없는 사진은 local 을 비워 미분류로 보낸다. */
@@ -44,7 +39,7 @@ export class Events {
   }
 
   /** 후보를 새 결과로 바꾼다. 사용자가 확정·보류·수정한 사건과 거기 든 사진, 사건에서 뺀 사진은 건드리지 않는다. */
-  replaceCandidates(drafts: NewEvent[], themes: { photoId: string; theme: Theme }[]): { events: number; photos: number } {
+  replaceCandidates(drafts: EventDraft[], themes: { photoId: string; theme: Theme }[], version: string): { events: number; photos: number } {
     const { db } = this.store;
     return this.store.transaction(() => {
       db.exec(`DELETE FROM events WHERE NOT ${KEPT}; DELETE FROM photo_themes`);
@@ -55,18 +50,18 @@ export class Events {
       for (const d of drafts) {
         const free = d.photos.filter((p) => !taken.has(p.photoId));
         if (free.length === 0) continue;
-        const id = this.#insert(d);
+        const id = this.#insert(d, version);
         this.#assign(id, free);
         if (free.length < d.photos.length) this.#dates(id);
         events++; photos += free.length;
       }
-      this.#log(events, photos, null);
+      this.#log(version, events, photos, null);
       return { events, photos };
     });
   }
-  logFailure(message: string): void { this.#log(null, null, message); }
-  #log(events: number | null, photos: number | null, error: string | null): void {
-    this.store.db.prepare("INSERT INTO analysis_logs (at, stage, rules_version, events, photos, error) VALUES (?,'events',?,?,?,?)").run(new Date().toISOString(), ANALYSIS.version, events, photos, error);
+  logFailure(message: string, version: string): void { this.#log(version, null, null, message); }
+  #log(version: string, events: number | null, photos: number | null, error: string | null): void {
+    this.store.db.prepare("INSERT INTO analysis_logs (at, stage, rules_version, events, photos, error) VALUES (?,'events',?,?,?,?)").run(new Date().toISOString(), version, events, photos, error);
   }
 
   classification(): Classification {
@@ -110,7 +105,7 @@ export class Events {
         if (!this.store.db.prepare('SELECT 1 FROM categories WHERE code=? AND is_active').get(category)) throw new Error('없는 카테고리입니다.');
         this.#update(eventId, 'category=?, edited=1', category);
       }
-      this.#folder(eventId, true);
+      this.#collective(eventId, true);
     });
   }
   /** 첫 번째 사건으로 모은다. */
@@ -136,11 +131,11 @@ export class Events {
       const ids = [...new Set(photoIds)];
       if (!ids.every((id) => inside.has(id))) throw new Error('이 사건에 없는 사진이 있습니다.');
       if (ids.length === inside.size) throw new Error('모든 사진을 떼어 낼 수는 없습니다.');
-      const made = this.#insert({ title: `${from.title} (나눔)`, category: from.category, startDate: null, endDate: null, place: null, confidence: 1, evidence: [], warnings: [], photos: [] });
+      const made = this.#insert({ title: `${from.title} (나눔)`, category: from.category, startDate: null, endDate: null, place: null, confidence: 1, evidence: [], warnings: [], photos: [] }, from.rulesVersion);
       this.#assign(made, ids.map((photoId) => ({ photoId, ...BY_USER })));
       this.#update(made, 'status=?', from.status);
       this.#touch(made); this.#touch(eventId);
-      this.#folder(made, true);
+      this.#collective(made, true);
       return { eventId: made };
     });
   }
@@ -167,7 +162,7 @@ export class Events {
    * 바뀐 분류 규칙을 확정한 사건에 반영한다. 사용자의 수정이 아니므로 수정 표시를 남기지 않는다.
    * 목록을 만든 뒤 사용자가 고치거나 보류했을 수 있어 옮기기 직전에 다시 보고, 하나라도 다르면 전부 그만둔다.
    */
-  adopt(moves: RuleMove[]): void {
+  adopt(moves: RuleMove[], version: string): void {
     const { db } = this.store, changed = new Set(moves.flatMap((m) => [m.from, m.to]));
     this.store.transaction(() => {
       const open = db.prepare("SELECT 1 FROM events WHERE event_id=? AND status='confirmed' AND edited=0"), inside = db.prepare('SELECT 1 FROM event_photos WHERE photo_id=? AND event_id=?');
@@ -176,7 +171,7 @@ export class Events {
       for (const id of changed) {
         const { n, evidence } = db.prepare('SELECT (SELECT COUNT(*) FROM event_photos WHERE event_id=e.event_id) n, evidence FROM events e WHERE event_id=?').get(id) as { n: number; evidence: string };
         if (n === 0) throw new Error('확정한 사건이 비게 되어 옮기지 않았습니다.');
-        const note = `분류 규칙(${ANALYSIS.version})에 맞춰 사진 구성을 바꿈`, notes = JSON.parse(evidence) as string[];
+        const note = `분류 규칙(${version})에 맞춰 사진 구성을 바꿈`, notes = JSON.parse(evidence) as string[];
         if (!notes.includes(note)) this.#update(id, 'evidence=?', JSON.stringify([...notes, note]));
         this.#dates(id);
       }
@@ -192,19 +187,19 @@ export class Events {
     });
   }
 
-  #get(id: string): Pick<EventRow, 'title' | 'category' | 'status' | 'warnings'> {
-    const e = this.store.db.prepare('SELECT title, category, status, warnings FROM events WHERE event_id=?').get(id) as Pick<EventRow, 'title' | 'category' | 'status' | 'warnings'> | undefined;
+  #get(id: string): Pick<EventRow, 'title' | 'category' | 'status' | 'warnings'> & { rulesVersion: string } {
+    const e = this.store.db.prepare('SELECT title, category, status, warnings, rules_version rulesVersion FROM events WHERE event_id=?').get(id) as Pick<EventRow, 'title' | 'category' | 'status' | 'warnings'> & { rulesVersion: string } | undefined;
     if (!e) throw new Error('없는 사건입니다. 화면을 새로 읽어 주세요.');
     return e;
   }
-  #insert(e: NewEvent): string {
+  #insert(e: EventDraft, version: string): string {
     const id = randomUUID(), now = new Date().toISOString();
-    this.store.db.prepare(`INSERT INTO events (event_id, title, category, start_date, end_date, place, confidence, status, evidence, warnings, rules_version, folder_path, created_at, updated_at)
-      VALUES (?,?,?,?,?,?,?,'candidate',?,?,?,'',?,?)`).run(id, e.title, e.category, e.startDate, e.endDate, e.place, e.confidence, JSON.stringify(e.evidence), JSON.stringify(e.warnings), ANALYSIS.version, now, now);
-    this.#folder(id);
+    this.store.db.prepare(`INSERT INTO events (event_id, title, category, start_date, end_date, place, confidence, status, evidence, warnings, rules_version, created_at, updated_at)
+      VALUES (?,?,?,?,?,?,?,'candidate',?,?,?,?,?)`).run(id, e.title, e.category, e.startDate, e.endDate, e.place, e.confidence, JSON.stringify(e.evidence), JSON.stringify(e.warnings), version, now, now);
+    this.#collective(id);
     return id;
   }
-  #assign(eventId: string, photos: NewEvent['photos']): void {
+  #assign(eventId: string, photos: Assignment[]): void {
     const put = this.store.db.prepare('INSERT OR REPLACE INTO event_photos (photo_id, event_id, confidence, reason) VALUES (?,?,?,?)');
     for (const p of photos) put.run(p.photoId, eventId, p.confidence, p.reason);
   }
@@ -216,27 +211,22 @@ export class Events {
   /** 처음 분석과 같이 새벽은 전날로 본다. */
   #dates(id: string): void {
     this.store.db.prepare(`UPDATE events SET (start_date, end_date) = (SELECT MIN(date(captured_local, $shift)), MAX(date(captured_local, $shift)) FROM event_photos JOIN photos USING (photo_id) WHERE event_id=$id) WHERE event_id=$id`).run({ $id: id, $shift: `-${ANALYSIS.dayStartHour} hours` });
-    this.#folder(id);
+    this.#collective(id);
   }
-  /** 사진 앱에 만들 폴더와 앨범 이름. 전체 경로는 사진 날짜와 합쳐 event_entries 뷰가 만든다. 월별로 모으던 사건은 사진만 바꿔서는 그대로 월별이고, 이름·카테고리를 고치거나 나눈 사건은 따로 만든다. */
-  #folder(id: string, own = false): void {
-    const e = this.store.db.prepare('SELECT e.title, e.category, e.edited, e.by_month, c.name FROM events e JOIN categories c ON c.code=e.category WHERE event_id=?')
-      .get(id) as { title: string; category: string; edited: number; by_month: number; name: string };
-    const monthly = !own && MONTHLY.includes(e.category) && (e.by_month === 1 || !e.edited);
-    this.store.db.prepare('UPDATE events SET folder_path=?, album_name=?, by_month=? WHERE event_id=?').run(folderName(e.name), folderName(e.title), Number(monthly), id);
+  /** 월별로 모으던 사건은 사진만 바꿔서는 그대로 모은 사건이고, 이름·카테고리를 고치거나 나눈 사건은 따로 본다. */
+  #collective(id: string, own = false): void {
+    const e = this.store.db.prepare('SELECT category, edited, by_month FROM events WHERE event_id=?').get(id) as { category: string; edited: number; by_month: number };
+    this.store.db.prepare('UPDATE events SET by_month=? WHERE event_id=?').run(Number(!own && MONTHLY.includes(e.category) && (e.by_month === 1 || !e.edited)), id);
   }
 
-  /** 확정한 사건으로 사진 앱에 있어야 할 (사진, 앨범). 날짜를 모르는 사진은 연도 폴더를 정할 수 없어 뺀다. */
+  /** 확정한 사건으로 사진 앱에 있어야 할 (사진, 앨범). 앨범은 폴더 구성 전략이 정한다. */
   #wantedItems(): { id: string; path: string }[] {
-    const { db } = this.store;
-    const rows = db.prepare(`SELECT x.photo_id id, x.album_path path FROM event_entries x JOIN photos p USING (photo_id)
-      WHERE p.missing_since IS NULL AND x.album_path NOT LIKE ? ORDER BY x.album_path, p.captured_local`).all(`${PATHS.unknownDateDir}/%`) as { id: string; path: string }[];
-    // 음식처럼 따로 모아 보고 싶은 내용은 사건 앨범에 더해 월별 앨범에도 넣는다. 같은 사진이 두 앨범에 보일 뿐 복사되지 않는다.
-    const themed = db.prepare(`SELECT p.photo_id id, substr(p.captured_date,1,4) || '/' || $folder || '/' || substr(p.captured_date,6,2) || '월' path
-      FROM photo_themes t JOIN event_photos USING (photo_id) JOIN events e USING (event_id) JOIN photos p USING (photo_id)
-      WHERE t.theme=$theme AND e.status='confirmed' AND p.missing_since IS NULL AND p.captured_date IS NOT NULL ORDER BY path, p.captured_local`);
-    for (const theme of THEME_ALBUMS) rows.push(...themed.all({ $theme: theme, $folder: folderName(THEMES[theme]) }) as { id: string; path: string }[]);
-    return rows;
+    const photos = this.store.db.prepare(`SELECT p.photo_id id, p.captured_date photoDate, e.title, e.category code, c.name, e.start_date startDate, e.end_date endDate, e.by_month collective, t.theme
+      FROM event_photos JOIN events e USING (event_id) JOIN categories c ON c.code=e.category JOIN photos p USING (photo_id) LEFT JOIN photo_themes t USING (photo_id)
+      WHERE e.status='confirmed' AND p.missing_since IS NULL ORDER BY p.captured_local, p.photo_id`).all() as
+      { id: string; photoDate: string | null; title: string; code: string; name: string; startDate: string | null; endDate: string | null; collective: number; theme: Theme | null }[];
+    const rows = photos.flatMap(({ id, code, name, collective, ...p }) => albumPaths(this.#layout, { ...p, category: { code, name }, collective: collective === 1 }).map((path, order) => ({ id, path, order })));
+    return rows.sort((a, b) => a.order - b.order || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)).map(({ id, path }) => ({ id, path }));
   }
   #addedItems(): { id: string; path: string }[] {
     return this.store.db.prepare('SELECT photo_id id, album_path path FROM app_album_items').all() as { id: string; path: string }[];

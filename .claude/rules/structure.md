@@ -17,4 +17,5 @@
 - 새 기능은 명령 표(`shared/api/src/commands.ts`)에서 시작한다. 그래야 두 환경에 함께 생긴다.
 - 상수·기본값·이름은 `shared/foundation/src/defaults.ts` 한 곳에만 둔다. 사건 분류의 기준값·라벨·장소 이름 규칙만 `shared/foundation/src/analysis.ts` 에 둔다.
 - 함수·문구·판단 기준도 한 곳에서만 정의한다(SSOT). 여러 환경이 같이 쓰는 계획 문구와 상태 이름은 `shared/api/src/plan.ts`, 사진 선별 조건은 `backend/store` 에 둔다.
+- 분류와 폴더 구성은 전략이다(`shared/api/src/strategy.ts`, 결정 0006). 앨범 경로를 전략 밖에서 만들지 않는다.
 - 의존 방향은 `scripts/check-boundaries.mjs` 가 검사한다.
