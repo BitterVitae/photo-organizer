@@ -78,6 +78,8 @@ export class Events {
       .map((p) => ({ ...p, isScreenshot: p.isScreenshot === 1, labels: labels.get(p.id) ?? [] }));
   }
 
+  /** 다시 묶을 수 있는 사건 가운데 지금 방식(version)이 아닌 것으로 묶인 수 */
+  outdated(version: string): number { return (this.store.db.prepare(`SELECT COUNT(*) n FROM events WHERE ${REGROUPABLE} AND rules_version<>?`).get(version) as { n: number }).n; }
   regroupable(): string[] { return (this.store.db.prepare(`SELECT event_id id FROM events WHERE ${REGROUPABLE}`).all() as { id: string }[]).map((r) => r.id); }
   /** 후보를 새 결과로 바꾼다. 사용자가 확정·보류·수정한 사건과 거기 든 사진, 사건에서 뺀 사진은 건드리지 않는다. regroup 에 든 사건은 확정했어도 고치지 않았으면 바꾼다. */
   replaceCandidates(drafts: EventDraft[], contents: ReadonlyMap<string, readonly Theme[]>, version: string, regroup: readonly string[] = []): { events: number; photos: number } {

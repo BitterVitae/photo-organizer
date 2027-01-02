@@ -124,7 +124,7 @@ export class Host {
       if (heavyOnBattery !== undefined) this.#store.setSetting('heavyOnBattery', heavyOnBattery);
       return null;
     },
-    getStrategies: () => ({ ...readOptions(this.#store), regroupable: this.#events.regroupable().length }),
+    getStrategies: () => { const { version } = this.#strategies().classifier; return { ...readOptions(this.#store), regroupable: this.#events.regroupable().length, outdated: this.#events.outdated(version), version }; },
     setStrategies: ({ regroup = false, ...choice }) => {
       const next = strategiesOf(this.#store, choice), before = readChoice(this.#store);
       return this.#start('confirm', async () => {

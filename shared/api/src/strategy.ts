@@ -41,5 +41,5 @@ export interface AlbumLayout {
 /** 화면에서 고른 전략의 이름표 */
 export type StrategyChoice = { classifier: string; layout: string };
 export type StrategyInfo = { id: string; name: string; note: string; /** 만들어질 앨범 경로의 예 */ examples: string[]; /** 사용자가 만든 것이면 고른 값 */ custom: CustomStrategy | null };
-export type StrategyOptions = { current: StrategyChoice; /** 저장된 것을 읽을 수 없어 다시 골라야 한다 */ lost: boolean; /** 확정했지만 고치지 않아 다시 묶을 수 있는 사건 수 */ regroupable: number; classifiers: StrategyInfo[]; layouts: StrategyInfo[] };
+export type StrategyOptions = { current: StrategyChoice; /** 저장된 것을 읽을 수 없어 다시 골라야 한다 */ lost: boolean; /** 확정했지만 고치지 않아 다시 묶을 수 있는 사건 수 */ regroupable: number; /** 그 가운데 지금 방식이 나오기 전에 묶은 사건 수 */ outdated: number; /** 지금 방식의 버전. 규칙이 바뀌면 달라진다 */ version: string; classifiers: StrategyInfo[]; layouts: StrategyInfo[] };
 export type Strategies = { classifier: PhotoClassifier; layout: AlbumLayout };

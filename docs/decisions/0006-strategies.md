@@ -7,7 +7,7 @@
 | `PhotoClassifier` | 어떤 사진이 한 사건이고 어느 카테고리인지 | `ruleClassifier` (`backend/engine/src/analyze.ts`) |
 | `AlbumLayout` | 그 사진을 어느 앨범에 둘지 | `yearCategoryLayout` (`backend/store/src/layout.ts`) |
 
-- **끼우는 곳은 하나다.** `backend/host/src/strategies.ts` 의 `CLASSIFIERS`(10개)와 `LAYOUTS`(4개)에 한 줄 더하면 웹, Mac 앱, 터미널에 함께 생긴다. 첫 번째가 기본이다.
+- **끼우는 곳은 하나다.** `backend/host/src/strategies.ts` 의 `CLASSIFIERS`(10개)와 `LAYOUTS`(4개)에 한 줄 더하면 웹, Mac 앱, 터미널에 함께 생긴다. 첫 번째가 기본이다(지금은 `busy` 와 `nested`). 기본을 바꿀 때는 쓰던 DB 가 전의 기본을 지키도록 `MIGRATIONS` 에서 옛 값을 적어 준다.
 - **전략은 계산만 한다.** 파일·DB·네트워크를 쓰지 않는다. 승인, 저장, 사용자가 고친 사건 보호는 전략 밖에 있어 어떤 전략을 써도 같다.
 - **결과는 믿지 않고 확인한다.** 사진이 빠지거나 겹치면 저장하지 않는다. 앨범 경로는 연도로 시작해야 하고(관리 폴더가 사진 앱의 연도 폴더를 따라간다), 폴더에 쓸 수 없는 글자는 바꾼다.
 - **앨범 경로는 DB 에 저장하지 않는다.** 뷰와 열에 나뉘어 있던 규칙을 없애고 전략에서만 만든다.

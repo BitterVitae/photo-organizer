@@ -111,10 +111,10 @@ export function describeStep(s: Step): string {
 /** 고른 값을 한 줄로 설명한다. */
 export function describeCustom({ kind, rule }: CustomStrategy): string {
   if (kind === 'layout') return [t`연도`, ...rule.levels.map((l) => t(LAYOUT_PARTS[l]))].join(' › ');
-  return rule.steps.length ? rule.steps.map((s, i) => `${i + 1}. ${describeStep(s)}`).join('\n') : t`기본 방식 그대로`;
+  return rule.steps.length ? rule.steps.map((s, i) => `${i + 1}. ${describeStep(s)}`).join('\n') : t`활동까지 나누기 그대로`;
 }
 
-/** 새로 만들 때 처음 보이는 값. 기본 정리 방식과 결과가 같다. */
+/** 새로 만들 때 처음 보이는 값. 단계가 없으면 `활동까지 나누기` 와 결과가 같다. */
 export const NEW_GROUPING: GroupingRule = { steps: [] };
 export const NEW_LAYOUT: LayoutRule = { levels: ['category', 'eventDay'], themes: true };
 /** 단계와 조건을 더할 때 처음 채울 값 */

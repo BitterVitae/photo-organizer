@@ -127,6 +127,8 @@ export const STORAGE = {
   keys: {
     /** 왼쪽 메뉴에서 펼쳐 둔 항목 */
     sidebarExpanded: { area: 'local', name: 'photo-organizer.sidebar.expanded-items' },
+    /** '나중에' 를 누른 다시 묶기 안내의 방식 버전. 규칙이 또 바뀌면 다시 알린다. */
+    regroupNoticeDismissed: { area: 'local', name: 'photo-organizer.regroup-notice.dismissed-version' },
     /** 웹 화면의 접속 토큰. 탭을 닫으면 사라진다. */
     gatewayToken: { area: 'session', name: 'photo-organizer.gateway.access-token' },
   },

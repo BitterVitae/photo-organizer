@@ -8,6 +8,7 @@
   import { onMount, type Snippet } from 'svelte';
   import BrandMark from './BrandMark.svelte';
   import Dashboard from './Dashboard.svelte';
+  import RegroupNotice from './RegroupNotice.svelte';
   import EventDetail from './EventDetail.svelte';
   import Events from './Events.svelte';
   import Guide from './Guide.svelte';
@@ -187,6 +188,7 @@
           <p class="border-b border-line px-5 py-2 {job.last.ok ? 'text-muted' : 'bg-bad/15 text-bad'}">{job.last.message}</p>
         {/if}
       </div>
+      {#if !starting}<RegroupNotice {busy} {revision} {run} {call} />{/if}
       <div class="min-h-0 flex-1 overflow-y-auto p-5">
       {#if view.page === 'dashboard'}
         {#if starting}<Guide bind:setup busy={busy || !job} {run} {call} onSettings={() => (view = { page: 'settings' })} />{:else}<Dashboard {overview} />{/if}

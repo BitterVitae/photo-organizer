@@ -117,12 +117,12 @@ Choose both parts in **Settings**. Buttons and schedules follow your choice.
 
 | Name | Good for |
 |---|---|
-| **Trips and activities** (default) | Trips, hikes, exhibitions, and performances as separate events |
+| **Trips, activities, and outings** (default) | Trips, hikes, exhibitions, and performances as separate events, plus an outing for any ordinary day with 20 or more photos |
+| Trips and activities | The same without outings: everything else by month |
 | Trips only | Trips, with everything else by month |
 | Trips abroad only | Trips abroad, with everything at home by month |
 | Join back-to-back trips | Touring several cities: trips within 3 days of each other become one |
 | Separate business trips | Weekday-only trips, suggested as business trips for you to check |
-| Busy days | Also turns ordinary days with 20 or more photos into outings |
 | By region | Home by month, and an event for each visit elsewhere |
 | By day | One event per day |
 | By gaps between photos | A new event after 3 hours without a photo |
@@ -132,8 +132,8 @@ Choose both parts in **Settings**. Buttons and schedules follow your choice.
 
 | Name | Apr 12 of a trip to Japan that began Apr 11 |
 |---|---|
-| **By category, one album per day** (default) | `2026/Trips abroad/04-12 Japan trip` |
-| By category, daily albums inside an event folder | `2026/Trips abroad/04-11 Japan trip/04-12` |
+| **By category, daily albums inside an event folder** (default) | `2026/Trips abroad/04-11 Japan trip/04-12` |
+| By category, one album per day | `2026/Trips abroad/04-12 Japan trip` |
 | By category, one album per event | `2026/Trips abroad/04-11 Japan trip` |
 | By month | `2026/04/Trips abroad` |
 
@@ -254,7 +254,7 @@ Your terminal app needs permission to read the photo library.
 
 ## How grouping works
 
-The default, `Trips and activities`, is not an AI model. It is a set of **rules over time, place, and the scene labels from Photos**. The same photos always give the same result, and every photo keeps the reason it was placed.
+The default, `Trips, activities, and outings`, is not an AI model. It is a set of **rules over time, place, and the scene labels from Photos**. The same photos always give the same result, and every photo keeps the reason it was placed.
 
 ```mermaid
 flowchart TD
@@ -563,12 +563,12 @@ flowchart LR
 
 | 이름 | 이럴 때 |
 |---|---|
-| **활동까지 나누기**(기본) | 여행, 등산, 전시, 공연을 각각 나눔 |
+| **활동과 나들이 나누기**(기본) | 여행, 등산, 전시, 공연을 각각 나누고, 20장 이상 찍은 평소 날은 나들이로 나눔 |
+| 활동까지 나누기 | 나들이는 나누지 않고 나머지를 월별 일상에 모음 |
 | 여행만 나누기 | 여행만 나누고 나머지는 월별 |
 | 해외여행만 나누기 | 해외여행만 나누고 국내는 월별 |
 | 이어진 여행 합치기 | 여러 도시를 도는 여행. 3일 안에 다시 떠나면 하나로 합침 |
 | 여행과 출장 나누기 | 평일에만 다녀온 여행은 출장 후보로 두고 직접 확인 |
-| 많이 찍은 날 나누기 | 20장 이상 찍은 평소 날도 나들이로 나눔 |
 | 지역마다 나누기 | 사는 지역은 월별, 다른 지역은 찾아갈 때마다 |
 | 날짜마다 나누기 | 하루가 사건 하나 |
 | 촬영 간격으로 나누기 | 3시간 이상 찍지 않으면 다른 사건 |
@@ -578,8 +578,8 @@ flowchart LR
 
 | 이름 | 4월 11일에 떠난 일본 여행의 4월 12일 사진 |
 |---|---|
-| **카테고리별, 날짜마다**(기본) | `2026/해외여행/04-12 일본 여행` |
-| 카테고리별, 사건 폴더 안에 날짜마다 | `2026/해외여행/04-11 일본 여행/04-12` |
+| **카테고리별, 사건 폴더 안에 날짜마다**(기본) | `2026/해외여행/04-11 일본 여행/04-12` |
+| 카테고리별, 날짜마다 | `2026/해외여행/04-12 일본 여행` |
 | 카테고리별, 사건마다 | `2026/해외여행/04-11 일본 여행` |
 | 월별 | `2026/04월/해외여행` |
 
@@ -700,7 +700,7 @@ TypeScript 로 만들려면 [TypeScript 로 만들기](#typescript-로-만들기
 
 ## 묶는 원리
 
-기본인 `활동까지 나누기` 는 AI 모델이 아니라 **시각, 위치, 사진 앱의 장면 정보를 보는 규칙**입니다. 같은 사진이면 결과가 늘 같고, 왜 그렇게 묶었는지 사진마다 이유가 남습니다.
+기본인 `활동과 나들이 나누기` 는 AI 모델이 아니라 **시각, 위치, 사진 앱의 장면 정보를 보는 규칙**입니다. 같은 사진이면 결과가 늘 같고, 왜 그렇게 묶었는지 사진마다 이유가 남습니다.
 
 ```mermaid
 flowchart TD

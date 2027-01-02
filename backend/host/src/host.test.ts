@@ -570,13 +570,27 @@ test('앨범이 늘기만 하는 구성 변경도 묻고, 읽을 수 없는 정�
   const n = shown.length; await set('category'); assert.deepEqual([shown.length - n, (await ok('getStrategies') as StrategyOptions).lost], [1, true], '기본 구성으로 돌아가도 묻는다');
   answer = SYNC.approvalWord; assert.deepEqual(await asked(), [1, false]);
 });
+test('기본 정리 방식이 바뀌어도 쓰던 DB 는 전의 기본을 지키고, 새 DB 는 새 기본을 쓴다', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'defaults-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const upgraded = (name: string, used: boolean, chosen: boolean) => {
+    const file = join(dir, name); new Store(file).close();
+    const db = new DatabaseSync(file), { user_version: v } = db.prepare('PRAGMA user_version').get() as { user_version: number };
+    if (used) db.exec("INSERT OR IGNORE INTO categories (code, name, sort_order) VALUES ('DAILY','일상',1); INSERT INTO events (event_id, title, category, confidence, status, evidence, warnings, rules_version, created_at, updated_at) VALUES ('E','t','DAILY',1,'confirmed','[]','[]','rules-6','2026','2026')");
+    if (chosen) db.exec("INSERT INTO settings (name, value) VALUES ('layout','month')");
+    db.exec(`PRAGMA user_version = ${v - 1}`); db.close();
+    const store = new Store(file), r = readChoice(store); store.close(); return r;
+  };
+  assert.deepEqual(upgraded('new.db', false, false), { classifier: 'busy', layout: 'nested' });
+  assert.deepEqual(upgraded('used.db', true, false), { classifier: 'rules', layout: 'category' });
+  assert.deepEqual(upgraded('chosen.db', true, true), { classifier: 'rules', layout: 'month' });
+});
 test('업데이트로 내용별 앨범이 늘면 확인 창 생략을 꺼서 다시 묻는다', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'contents-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
   const upgraded = (name: string, quick: string) => {
     const file = join(dir, name); new Store(file).close();
     const db = new DatabaseSync(file), { user_version: v } = db.prepare('PRAGMA user_version').get() as { user_version: number };
     db.exec(`ALTER TABLE photos DROP COLUMN time_zoned; DROP TABLE content_marks; DROP TABLE photo_themes; CREATE TABLE photo_themes (photo_id TEXT PRIMARY KEY REFERENCES photos, theme TEXT NOT NULL) WITHOUT ROWID; CREATE INDEX themes_by_name ON photo_themes (theme);
-      INSERT INTO app_albums (album_path, album_id) VALUES ('2024/등산/05월','A'); INSERT INTO settings (name, value) VALUES ('quickSync','${quick}'); PRAGMA user_version = ${v - 2}`); db.close();
+      INSERT INTO app_albums (album_path, album_id) VALUES ('2024/등산/05월','A'); INSERT INTO settings (name, value) VALUES ('quickSync','${quick}'); PRAGMA user_version = ${v - 3}`); db.close();
     const store = new Store(file), r = [store.setting('quickSync'), readContentAlbums(store).length]; store.close(); return r;
   };
   for (const quick of ['on', 'off']) assert.deepEqual(upgraded(`${quick}.db`, quick), [false, 8]);
@@ -604,11 +618,12 @@ test('확정한 사건은 골라서 승인했을 때만 다시 묶고, 직접 �
   await ok('collect'); await host.idle(); await ok('analyze'); await host.idle();
   await ok('setEventStatus', { eventIds: await ids(), status: 'confirmed' }); await ok('editEvent', { eventId: (await ids())[0]!, title: '내가 고침' });
   const before = await events(), use = async (more: object) => { await ok('setStrategies', { classifier: 'day', layout: 'category', ...more }); await host.idle(); };
-  assert.equal(before.length, 3); assert.equal((await ok('getStrategies') as StrategyOptions).regroupable, 2);
-  await use({}); assert.deepEqual([await events(), shown.length], [before, 0], '고르지 않으면 그대로다');
+  const outdated = async () => (await ok('getStrategies') as StrategyOptions).outdated;
+  assert.equal(before.length, 3); assert.equal((await ok('getStrategies') as StrategyOptions).regroupable, 2); assert.equal(await outdated(), 0);
+  await use({}); assert.deepEqual([await events(), shown.length], [before, 0], '고르지 않으면 그대로다'); assert.equal(await outdated(), 2, '방식이 바뀌면 예전 방식으로 묶인 사건을 알린다');
   await use({ regroup: true }); assert.deepEqual([await events(), shown.length], [before, 1], '승인하지 않으면 그대로다');
   answer = SYNC.approvalWord; await use({ regroup: true });
-  const after = await events(); assert.equal(host.job.last?.ok, true, host.job.last?.message);
+  const after = await events(); assert.equal(host.job.last?.ok, true, host.job.last?.message); assert.equal(await outdated(), 0, '다시 묶으면 알릴 것이 없다');
   assert.deepEqual(after.filter(([, status]) => status === 'confirmed'), [['내가 고침', 'confirmed']]); assert.equal(after.length, 3);
   assert.equal(readdirSync(join(paths.databaseDir, 'Backups')).length, 1);
 });

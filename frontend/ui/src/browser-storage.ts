@@ -1,13 +1,14 @@
 import { STORAGE } from '@photo-organizer/foundation';
 
 /** 저장하는 값의 타입. 이름과 저장 위치는 `STORAGE.keys` 에 있다. */
-type Values = { sidebarExpanded: string[]; gatewayToken: string };
+type Values = { sidebarExpanded: string[]; regroupNoticeDismissed: string; gatewayToken: string };
 type Key = keyof Values;
 type Area = (typeof STORAGE.keys)[Key]['area'];
 
 /** 저장된 값은 사용자가 고쳤거나 깨졌을 수 있어 읽을 때마다 검사한다. 못 쓰는 값이면 기본값을 준다. */
 const READ: { [K in Key]: (saved: unknown) => Values[K] } = {
   sidebarExpanded: (saved) => (Array.isArray(saved) ? saved.filter((x) => typeof x === 'string') : []),
+  regroupNoticeDismissed: (saved) => (typeof saved === 'string' ? saved : ''),
   gatewayToken: (saved) => (typeof saved === 'string' ? saved : ''),
 };
 

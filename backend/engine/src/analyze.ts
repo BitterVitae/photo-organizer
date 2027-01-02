@@ -86,7 +86,7 @@ export function analyze(input: AnalysisPhoto[]): EventDraft[] {
     }
     rest.set(s, s.photos.filter((p) => !taken.has(p)));
   }
-  const mergedHikes = merge(hikes, A.hikeLinkKm, 1);
+  const mergedHikes = merge(hikes, A.hikeLinkKm, 1), lastDay = Math.max(...own.map((p) => p.day));
   const daily: P[] = [];
   for (const s of segments) if (s.zone === 'home' || s.zone === 'none') daily.push(...rest.get(s)!);
   for (const trip of trips(segments)) {
@@ -100,7 +100,7 @@ export function analyze(input: AnalysisPhoto[]): EventDraft[] {
       for (const p of photos) nearest(hikesHere, p).photos.push(p);
       continue;
     }
-    groups.push({ kind: 'TRAVEL_DOMESTIC', photos, warnings: days.size === 1 ? [stored`하루만 다녀온 곳이라 여행인지 확인이 필요합니다.`] : edgeWarnings(trip) });
+    groups.push({ kind: 'TRAVEL_DOMESTIC', photos, warnings: days.size > 1 || sureDayTrip(photos, lastDay) ? edgeWarnings(trip) : [dayTripWarning()] });
   }
   groups.push(...mergedHikes.map((h) => ({ ...h, photos: h.photos.sort((a, b) => a.ms - b.ms) })));
   const found = merge(groups.filter(indoor), A.placeKm, 0).concat(groups.filter((g) => !indoor(g)));
@@ -123,6 +123,12 @@ export function analyze(input: AnalysisPhoto[]): EventDraft[] {
   ];
 }
 
+const dayTripWarning = () => stored`하루만 다녀온 곳이라 여행인지 확인이 필요합니다.`;
+/**
+ * 하루만 다녀온 곳은 볼일일 수 있어 확인을 받는다. 그곳에서 직접 찍은 위치 있는 사진이 dayTripSure 장은 되어야 여행이 분명하다.
+ * 그 뒤로 찍은 사진이 아직 없으면 여행이 끝났는지 모른다. 먼저 확정하면 다음 날 사진이 다른 사건으로 쪼개진다.
+ */
+const sureDayTrip = (photos: P[], lastDay: number) => photos[0]!.day < lastDay && photos.filter((p) => p.where === 'located').length >= A.dayTripSure;
 type Hub = (typeof A.hubs)[keyof typeof A.hubs];
 const HUB_REASON = msg('여행 전후의 공항·역·터미널 사진이라 그 여행에 넣음');
 /**
@@ -162,7 +168,9 @@ function joinHubs(found: Group[], daily: P[]): [Group[], P[]] {
   }
   for (const s of spans) s.group.photos.sort((a, b) => a.ms - b.ms);
   const keep = (p: P) => !taken.has(p);
-  return [found.map((g) => (stray.has(g) ? { ...g, photos: g.photos.filter(keep) } : g)).filter((g) => g.photos.length), daily.filter(keep)];
+  // 이어진 여행이 없는 공항 사진(마중 등)은 많이 찍었어도 여행인지 확인을 받는다.
+  const unsure = (g: Group) => (g.kind === 'TRAVEL_DOMESTIC' && !g.warnings.length ? [dayTripWarning()] : g.warnings);
+  return [found.map((g) => (stray.has(g) ? { ...g, photos: g.photos.filter(keep), warnings: unsure(g) } : g)).filter((g) => g.photos.length), daily.filter(keep)];
 }
 
 type Main = { group: Group; /** 그날 그 사건의 사진 */ photos: P[] };

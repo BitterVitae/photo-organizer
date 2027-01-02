@@ -155,6 +155,10 @@ const MIGRATIONS = [`
   ALTER TABLE photos ADD COLUMN time_zoned INTEGER;
   -- 해외 사진의 날짜를 현지 시각으로 바로잡으면(correctTimes) 전에 승인한 것과 다른 앨범이 생긴다. 다음 동기화 때 묻는다.
   UPDATE settings SET value='off' WHERE name='quickSync';
+`, `
+  -- 기본 정리 방식이 바뀌었다(활동과 나들이, 사건 폴더 안에 날짜마다). 이미 쓰던 DB 는 고르지 않았어도 전의 기본을 지킨다.
+  INSERT OR IGNORE INTO settings (name, value) SELECT 'classifier', 'rules' WHERE EXISTS (SELECT 1 FROM events) OR EXISTS (SELECT 1 FROM app_albums);
+  INSERT OR IGNORE INTO settings (name, value) SELECT 'layout', 'category' WHERE EXISTS (SELECT 1 FROM events) OR EXISTS (SELECT 1 FROM app_albums);
 `];
 
 /** 복사 검증을 할 수 있어 계획에 넣을 수 있는 사진. 계획과 현황이 같은 기준을 쓴다. */

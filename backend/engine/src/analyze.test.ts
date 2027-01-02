@@ -127,6 +127,15 @@ test('등산하는 날 메신저로 받은 산·인물 사진은 그 등산이�
   const { of } = run(day('2026-01-10', SORAK, [9, 10, 11, 12, 13, 14], peak), [friend, evening, paper, later, saved]);
   assert.deepEqual([friend, evening, paper, later, saved].map((p) => of(p).category), ['HIKING', 'HIKING', 'RECEIVED', 'RECEIVED', 'RECEIVED']);
 });
+test('많이 찍은 당일 여행은 확인을 요구하지 않고, 여행인지 끝났는지 모르면 확인을 받는다', () => {
+  const hours = Array.from({ length: ANALYSIS.dayTripSure }, (_, i) => 9 + i), sure = (...photos: AnalysisPhoto[][]) => { const t = run(...photos).trips[0]!; return [t.category, t.warnings.length === 0 && t.confidence >= CONFIDENCE_BANDS[0].min]; };
+  assert.deepEqual(sure(day('2026-01-10', BUSAN, hours)), ['TRAVEL_DOMESTIC', true]);
+  assert.deepEqual(sure(day('2026-01-10', BUSAN, hours.slice(1))), ['TRAVEL_DOMESTIC', false], '몇 장뿐이면 볼일일 수 있다');
+  assert.deepEqual(sure(day('2026-04-10', BUSAN, hours)), ['TRAVEL_DOMESTIC', false], '그 뒤로 찍은 사진이 없으면 여행이 끝났는지 모른다');
+  assert.deepEqual(sure([shot('2026-01-10T12:00', BUSAN)], day('2026-01-10', NOWHERE, hours.filter((h) => h !== 12).map((h) => h / 2 + 6).filter(Number.isInteger)), day('2026-01-10', NOWHERE, [11, 13, 14]), [shot('2026-01-10T12:10', NOWHERE), shot('2026-01-10T12:20', NOWHERE), shot('2026-01-10T12:30', NOWHERE)]), ['TRAVEL_DOMESTIC', false], '위치 있는 사진이 한 장뿐이면 확인을 받는다');
+  const far = Array.from({ length: 12 }, (_, i) => shot(`2026-01-10T15:${String(i * 5).padStart(2, '0')}`, { ...BUSAN, lat: 35.18, lon: 128.94 }, { places: ['김해국제공항'] }));
+  assert.deepEqual(sure(far), ['TRAVEL_DOMESTIC', false], '이어진 여행이 없는 공항 사진은 확인을 받는다');
+});
 test('해외여행 중간에 국내로 찍힌 사진은 그 해외여행이고, 몇 장뿐인 당일 외출은 일상이다', () => {
   const odd = shot('2026-01-10T12:00', BUSAN), few = shot('2026-01-20T12:00', BUSAN), { of } = run(day('2026-01-10', TOKYO), day('2026-01-11', TOKYO), [odd, few]);
   assert.equal(of(odd).category, 'TRAVEL_ABROAD'); assert.equal(of(few).category, 'DAILY');

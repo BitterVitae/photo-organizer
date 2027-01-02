@@ -3,7 +3,7 @@ import { msg } from './i18n.ts';
 
 /** 사건 분석의 기준값·분류·라벨 묶음. 바꾸면 version 을 올려 어떤 기준으로 나온 결과인지 남긴다. */
 export const ANALYSIS = {
-  version: 'rules-6',
+  version: 'rules-7',
   /** 자정을 넘긴 활동을 같은 날로 보려고 하루의 시작을 늦춘다. */
   dayStartHour: 4,
   /** 날짜 신뢰도가 이 값 이하면 날짜를 모르는 것으로 본다(DATE_CONFIDENCE.conflict). */
@@ -34,8 +34,8 @@ export const ANALYSIS = {
     airport: { beforeHours: 24, afterHours: 36, nearKm: 1.5, stayHours: 2 },
     ground: { beforeHours: 6, afterHours: 6, nearKm: 0.5, stayHours: 1 },
   },
-  /** 당일치기 국내여행으로 볼 최소 장수. 이보다 적으면 일상이다. */
-  dayTripMin: 4,
+  /** 당일치기 국내여행으로 볼 최소 장수. 이보다 적으면 일상이다. 위치 있는 사진이 dayTripSure 장은 되어야 볼일이 아니라 여행이 분명하다고 보고 확인을 요구하지 않는다. */
+  dayTripMin: 4, dayTripSure: 10,
   /** 여행에서 등산 말고 다른 사진이 이보다 적으면 등산 하나로 본다. */
   tripOtherShare: 0.3,
   /** 이 나라 사진이 있으면 이 묶음이 국내다. 없으면 가장 여러 날 사진을 찍은 나라가 국내다. */
